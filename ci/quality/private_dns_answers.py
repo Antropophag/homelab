@@ -62,12 +62,11 @@ def check_reply(output: str, names: list[str], address: str) -> None:
 
 def check_empty_aaaa(output: str, names: list[str]) -> None:
     """Require one complete authoritative NODATA response per existing name, not silence."""
-    blocks = (
-        output.removeprefix(";; Got answer:\n")
-        .replace("\n;; Got answer:\n;; ->>HEADER<<- ", "\n;; ->>HEADER<<- ")
-        .split(";; ->>HEADER<<- ")[1:]
+    # dig -f may prefix each reply with its own "Got answer" line.
+    prefix, *blocks = re.split(
+        r"^(?:;; Got answer:\n)?;; ->>HEADER<<- ", output, flags=re.MULTILINE
     )
-    if not names or len(blocks) != len(names):
+    if prefix.strip() or not names or len(blocks) != len(names):
         reason = "incomplete AAAA batch"
         raise ValueError(reason)
     for name, block in zip(names, blocks, strict=True):

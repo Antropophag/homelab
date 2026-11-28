@@ -153,3 +153,9 @@ def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
     audit.check_empty_aaaa(wire, names)
     with pytest.raises(ValueError, match="incomplete AAAA batch"):
         audit.check_empty_aaaa(NODATA, names)
+
+
+@pytest.mark.parametrize("prefix", [";; partial reply\n", "unframed bytes\n"])
+def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix):
+    with pytest.raises(ValueError, match="incomplete AAAA batch"):
+        audit.check_empty_aaaa(prefix + NODATA, ["monori.alchemmist.xyz"])
