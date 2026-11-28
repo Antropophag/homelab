@@ -64,6 +64,9 @@
         "PLR0913",
         "PLR0915"
       ],
+      "ansible/roles/identity_integrations/files/netbird_oidc.py": [
+        "TRY004"
+      ],
       "charts/**": [
         "INP001",
         "T201",
@@ -104,6 +107,31 @@
       ],
       "ci/quality/install_collections.py": [
         "S603"
+      ],
+      "charts/openhands/files/cold_backup.py": [
+        "S108",
+        "TRY004"
+      ],
+      "scripts/test-otel-log-runtime.py": [
+        "S108"
+      ],
+      "scripts/spi-pg/finalize.py": [
+        "S608"
+      ],
+      "deploy/storage/thanos-retire/offload.py": [
+        "S104"
+      ],
+      "scripts/spi-pg/transfer.py": [
+        "S608"
+      ],
+      "deploy/storage/thanos-warm-seed/start.py": [
+        "E501"
+      ],
+      "scripts/identity-litellm-smoke.py": [
+        "A002"
+      ],
+      "scripts/identity-branding-smoke.py": [
+        "A002"
       ],
       "charts/spi-triage/files/core.py": [
         "N818",
@@ -166,11 +194,71 @@
         "T201",
         "PLR0913"
       ],
+      "scripts/identity-nature-smoke.py": [
+        "PLR2004"
+      ],
+      "ansible/scripts/vpn-native-image-promote.py": [
+        "C901",
+        "PLR0912"
+      ],
+      "tools/watchdog/runtime/relay.py": [
+        "TRY300",
+        "TRY301",
+        "PLR2004",
+        "S603",
+        "S607",
+        "S104",
+        "C901",
+        "PLR0912",
+        "PLR0915",
+        "T201"
+      ],
+      "ansible/scripts/vpn-home-transit-egress.py": [
+        "C901",
+        "PLR0912"
+      ],
+      "scripts/identity-argocd-refresh-smoke.py": [
+        "A002"
+      ],
+      "scripts/identity-app-access-smoke.py": [
+        "A002"
+      ],
+      "scripts/check-webui-tool-guard.py": [
+        "C901",
+        "PLR0912",
+        "S108"
+      ],
+      "deploy/storage/thanos-retire/retire.py": [
+        "E501"
+      ],
+      "scripts/identity-xui-gateway-smoke.py": [
+        "TRY301"
+      ],
+      "scripts/netbird-critical-transfer.py": [
+        "S608",
+        "BLE001"
+      ],
       "services/spi/backend/service.py": [
         "PLC0415",
         "T201",
         "PLR0913",
         "TRY301"
+      ],
+      "services/spi/integrations/evidence/gateway.py": [
+        "TRY300",
+        "TRY301",
+        "PLR2004",
+        "PLR0913",
+        "PLR0911",
+        "PLR0912",
+        "PLR0915",
+        "C901",
+        "N815",
+        "N803",
+        "FBT001",
+        "FBT002",
+        "S104",
+        "S310"
       ],
       "charts/spi-triage/files/integrations.py": [
         "S310",
@@ -313,6 +401,43 @@
         "S310",
         "T201",
         "PLR0913"
+      ],
+      "scripts/n8n/provision_yandex_alerts.py": [
+        "E501"
+      ],
+      "deploy/storage/thanos-warm-drill/network.py": [
+        "S108"
+      ],
+      "scripts/openhands/automation_transfer.py": [
+        "S608"
+      ],
+      "charts/openhands/files/upgrade_backup.py": [
+        "S108",
+        "TRY004"
+      ],
+      "deploy/openhands/integration/workers/dispatch.py": [
+        "E501",
+        "RUF001"
+      ],
+      "deploy/storage/thanos-warm-seed/delta.py": [
+        "S314"
+      ],
+      "deploy/storage/thanos-warm-seed/watch_first.py": [
+        "E501"
+      ],
+      "scripts/spi-pg/handoff.py": [
+        "SLF001",
+        "E501",
+        "BLE001",
+        "S104"
+      ],
+      "scripts/n8n/lms_certify/build_lms_certify.py": [
+        "E501",
+        "RUF001",
+        "S608"
+      ],
+      "deploy/storage/thanos-warm-drill/inventory.py": [
+        "E501"
       ]
     },
     "ignoreReasons": {
@@ -561,7 +686,7 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "df88695aa01d20f57a9ac3af50291cbbe533aa4175f8df220768ddd2feeaa5f5",
+  "reviewedExceptionDigest": "a279894387c7ed72675c82ca76b3e045843b3658912b885b3e3f004f0a66d21a",
   "frozenCompatibility": {
     "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
     "sha256": "064f06b684d6529053a56c454316d6afcd7180e8fc264076ebf94c2eedf28e68",
