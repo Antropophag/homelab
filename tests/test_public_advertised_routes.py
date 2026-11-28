@@ -409,3 +409,18 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
             if last
             else []
         )
+
+
+@pytest.mark.parametrize("length", [17555, 17557])
+def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length):
+    import hashlib
+
+    css = b"x" * length
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/style.css"
+        return subprocess.CompletedProcess(args, 0, css + b"\n200 text/css")
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    assert checks.check(checks.WISHLIST, "192.0.2.1") == "unexpected-static-response"
