@@ -2,8 +2,10 @@
 
 import re
 import sys
+from pathlib import Path
 
 import pytest
+import yaml
 
 from ci.quality import private_dns_answers as audit
 from ci.quality.private_dns_answers import check_reply
@@ -159,3 +161,35 @@ def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
 def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix):
     with pytest.raises(ValueError, match="incomplete AAAA batch"):
         audit.check_empty_aaaa(prefix + NODATA, ["monori.alchemmist.xyz"])
+
+
+def test_aaaa_validator_accepts_each_committed_authority_soa():
+    fleet = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/public-web/private-dns-fleet/resources.yaml"
+    )
+    seen = []
+    for resource in yaml.safe_load_all(fleet.read_text(encoding="utf-8")):
+        if resource["kind"] != "ConfigMap":
+            continue
+        zone = resource["data"]["db.alchemmist.xyz"].splitlines()
+        (origin,) = [line.split()[1] for line in zone if line.startswith("$ORIGIN ")]
+        (ttl,) = [line.split()[1] for line in zone if line.startswith("$TTL ")]
+        (soa,) = [line for line in zone if line.startswith("@ IN SOA ")]
+        wire = (
+            origin
+            + " "
+            + ttl
+            + " "
+            + soa.removeprefix("@ ").replace("(", "").replace(")", "")
+        )
+        audit.check_empty_aaaa(
+            NODATA[: NODATA.index("alchemmist.xyz. 60 IN SOA")] + wire + "\n",
+            ["monori.alchemmist.xyz"],
+        )
+        seen.append(resource["metadata"]["name"])
+    assert sorted(seen) == [
+        "authority-home-dns",
+        "authority-moscow-dns",
+        "authority-nl-dns",
+    ]
