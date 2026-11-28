@@ -88,6 +88,8 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
         missing_soa = "invalid NODATA authority proof"
         if match[3] != "1" or len(tail) != 2 or tail[0] != ";; AUTHORITY SECTION:":
             raise ValueError(missing_soa)
+        # This is an observer for the reviewed public zone, not a generic DNS validator.
+        # Pin its SOA identity but not the changing serial or timer values.
         soa = tail[1].split()
         if (
             len(soa) != SOA_ROW_FIELDS

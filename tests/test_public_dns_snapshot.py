@@ -158,3 +158,18 @@ def test_mixed_case_soa_names():
         snap.addresses(leading + ";; AUTHORITY SECTION:\n" + soa.upper(), HOST, "AAAA")
         == []
     )
+
+
+def test_soa_identity_matches_legacy_zone_renderer():
+    import runpy
+    from pathlib import Path
+
+    render = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "ansible/scripts/public_dns_zone.py")
+    )["render"]
+
+    zone = render(123, True, True)
+    (soa,) = [
+        line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")
+    ]
+    assert soa[3:5] == ["ns1.alchemmist.xyz.", "hostmaster.alchemmist.xyz."]
