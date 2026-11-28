@@ -379,6 +379,11 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
             "matched",
         ),
         (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"x" * (checks.LIMIT + 1) + b"\n303 \n/auth/login?next=%2F",
+            "invalid-response",
+        ),
+        (
             b'{"detail":"Authentication required"}\n200 application/json',
             b"",
             "unexpected-application-response",
