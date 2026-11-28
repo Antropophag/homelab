@@ -384,6 +384,7 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
         (checks.KUMA, "/", b"\n302 text/html\nhttps://status.alchemmist.xyz/", True),
         (checks.KUMA, "/", b"\n301 text/html\nhttps://status.alchemmist.xyz/", False),
         (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n", True),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n/other", False),
         (checks.STATUS, "/closed-policy-check", b"\n404 text/plain\n", False),
         (
             checks.STATUS,
