@@ -184,7 +184,10 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
             + soa.removeprefix("@ ").replace("(", "").replace(")", "")
         )
         audit.check_empty_aaaa(
-            NODATA[: NODATA.index("alchemmist.xyz. 60 IN SOA")] + wire + "\n",
+            NODATA.split(";; AUTHORITY SECTION:\n", 1)[0]
+            + ";; AUTHORITY SECTION:\n"
+            + wire
+            + "\n",
             ["monori.alchemmist.xyz"],
         )
         seen.append(resource["metadata"]["name"])
