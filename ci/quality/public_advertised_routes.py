@@ -32,7 +32,8 @@ PATHS = {
     ARGO: "/api/v1/applications",
     HARBOR: "/v2/",
 }
-ADDITIONAL = {ARGO: ("/api/version",), HARBOR: ("/v2", "/api/v2.0/ping")}
+MONORI_MODE = "/api/auth/oidc/status"
+ADDITIONAL = {MONORI: (MONORI_MODE,), ARGO: ("/api/version",), HARBOR: ("/v2", "/api/v2.0/ping")}
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
 )
@@ -152,7 +153,21 @@ def _path(host, ip, path):
                 and data["errors"][0].get("code") == "UNAUTHORIZED"
             ):
                 return "matched"
-            if host in DENIALS and code == b"401" and data == {"detail": DENIALS[host]}:
+            if (
+                host == MONORI
+                and path == MONORI_MODE
+                and code == b"200"
+                and isinstance(data, dict)
+                and set(data) == {"enabled", "ssoOnly"}
+                and all(v is True for v in data.values())
+            ):
+                return "matched"
+            if (
+                host in DENIALS
+                and path == PATHS[host]
+                and code == b"401"
+                and data == {"detail": DENIALS[host]}
+            ):
                 return "matched"
             if (
                 host == WIKI
