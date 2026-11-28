@@ -48,8 +48,7 @@ def fixture(namespace):
             or container["image"] != PIN
             or container["ports"] != [{"containerPort": 5173}]
             or (
-                "readinessProbe" in container
-                and container["readinessProbe"]
+                container.get("readinessProbe")
                 != {
                     "httpGet": {"path": "/", "port": 5173},
                     "periodSeconds": 5,

@@ -256,7 +256,7 @@ def test_fixture_preserves_only_the_reviewed_http_readiness(monkeypatch):
         "timeoutSeconds": 2,
         "failureThreshold": 2,
     }
-    c["readinessProbe"] = probe
+    assert c["readinessProbe"] == probe
     monkeypatch.setattr(
         cache,
         "subprocess",
@@ -266,7 +266,10 @@ def test_fixture_preserves_only_the_reviewed_http_readiness(monkeypatch):
         p["spec"]["containers"][0]["readinessProbe"] == probe
         for p in cache.fixture(ns)[2:]
     )
-    probe["httpGet"]["port"] = 5174
+    c["readinessProbe"]["httpGet"]["port"] = 5174
+    with pytest.raises(ValueError, match="unreviewed Cats runtime"):
+        cache.fixture(ns)
+    del c["readinessProbe"]
     with pytest.raises(ValueError, match="unreviewed Cats runtime"):
         cache.fixture(ns)
 
