@@ -18,6 +18,7 @@ from ci.quality.public_web import CATALOG, ZONE
 
 MAX_NAME_LENGTH = 253
 ANSWER_ROW_FIELDS = 5
+SOA_ROW_FIELDS = 11
 EXPECTED_SITES = {"home", "nl", "moscow"}
 LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
@@ -66,7 +67,7 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
     ):
         raise ValueError(incomplete)
     match = re.fullmatch(
-        r";; flags: ([^;]+); QUERY: 1, ANSWER: (\d+), AUTHORITY: \d+, ADDITIONAL: \d+", flags[0]
+        r";; flags: ([^;]+); QUERY: 1, ANSWER: (\d+), AUTHORITY: (\d+), ADDITIONAL: 0", flags[0]
     )
     nonauthoritative = "not strictly authoritative"
     if not match or set(match[1].split()) != {"qr", "aa"}:
@@ -82,6 +83,23 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
     tail = section[1:]
     missing_answer = "missing answer section"
     if count and tail[:1] != [";; ANSWER SECTION:"]:
+        raise ValueError(missing_answer)
+    if count == 0:
+        missing_soa = "invalid NODATA authority proof"
+        if match[3] != "1" or len(tail) != 2 or tail[0] != ";; AUTHORITY SECTION:":
+            raise ValueError(missing_soa)
+        soa = tail[1].split()
+        if (
+            len(soa) != SOA_ROW_FIELDS
+            or soa[0] != ZONE + "."
+            or soa[2:6] != ["IN", "SOA", "ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
+            or not all(
+                re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in (soa[1], *soa[6:])
+            )
+        ):
+            raise ValueError(missing_soa)
+        return []
+    if count and match[3] != "0":
         raise ValueError(missing_answer)
     rr = [line.split() for line in (tail[1:] if count else tail)]
     count_mismatch = "answer count mismatch"
@@ -130,6 +148,7 @@ def observe(
                             "+comments",
                             "+question",
                             "+answer",
+                            "+authority",
                             host + ".",
                             kind,
                         ],

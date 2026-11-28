@@ -20,13 +20,17 @@ EMPTY = (
     A.replace("ANSWER: 1", "ANSWER: 0")
     .split(";; ANSWER SECTION:")[0]
     .replace(" IN A\n", " IN AAAA\n")
+    .replace("AUTHORITY: 0", "AUTHORITY: 1")
+    + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 12 60 30 604800 60\n"
 )
 
 
 def test_address_and_nodata() -> None:
     assert snap.addresses(A, HOST, "A") == ["192.0.2.1"]
     assert snap.addresses(EMPTY, HOST, "AAAA") == []
-    multi = A.replace("ANSWER: 1", "ANSWER: 2") + "www.alchemmist.xyz. 60 IN A 192.0.2.2\n"
+    multi = (
+        A.replace("ANSWER: 1", "ANSWER: 2") + "www.alchemmist.xyz. 60 IN A 192.0.2.2\n"
+    )
     assert snap.addresses(multi, HOST, "A") == ["192.0.2.1", "192.0.2.2"]
 
 
@@ -34,19 +38,31 @@ def test_address_and_nodata() -> None:
     ("bad", "reason"),
     [
         pytest.param(A + A, "no complete NOERROR reply", id="two-headers"),
-        pytest.param(A.replace("qr aa", "qr"), "not strictly authoritative", id="no-aa"),
-        pytest.param(A.replace("qr aa", "qr aa tc"), "not strictly authoritative", id="tc"),
-        pytest.param(A.replace("qr aa", "qr aa ra"), "not strictly authoritative", id="ra"),
-        pytest.param(A.replace("NOERROR", "NXDOMAIN"), "no complete NOERROR reply", id="nxdomain"),
         pytest.param(
-            A.replace("ANSWER: 1", "ANSWER: 0"), "answer count mismatch", id="empty-with-section"
+            A.replace("qr aa", "qr"), "not strictly authoritative", id="no-aa"
+        ),
+        pytest.param(
+            A.replace("qr aa", "qr aa tc"), "not strictly authoritative", id="tc"
+        ),
+        pytest.param(
+            A.replace("qr aa", "qr aa ra"), "not strictly authoritative", id="ra"
+        ),
+        pytest.param(
+            A.replace("NOERROR", "NXDOMAIN"), "no complete NOERROR reply", id="nxdomain"
+        ),
+        pytest.param(
+            A.replace("ANSWER: 1", "ANSWER: 0"),
+            "invalid NODATA authority proof",
+            id="empty-with-section",
         ),
         pytest.param(
             A.replace("ANSWER SECTION", "AUTHORITY SECTION"),
             "missing answer section",
             id="authority-section",
         ),
-        pytest.param(A.replace(";www.", ";other."), "question mismatch", id="other-question"),
+        pytest.param(
+            A.replace(";www.", ";other."), "question mismatch", id="other-question"
+        ),
         pytest.param(
             A.replace(" IN A 192.0.2.1", " IN CNAME other.example."),
             "non-address or indirect answer",
@@ -99,3 +115,38 @@ def test_cli_only_accepts_full_self_ip_observation(
 
     monkeypatch.setattr(snap, "observe", observe)
     assert snap.main() == expected
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        EMPTY.split(";; AUTHORITY SECTION:")[0],
+        EMPTY.replace("AUTHORITY: 1", "AUTHORITY: 0"),
+        EMPTY.replace("alchemmist.xyz. 60 IN SOA", "other.xyz. 60 IN SOA"),
+        EMPTY.replace("ns1.", "ns3."),
+        EMPTY.replace("604800", "4294967296"),
+        EMPTY + "unreviewed. 60 IN NS ns1.alchemmist.xyz.",
+    ],
+)
+def test_require_complete_negative_proof(bad):
+    with pytest.raises(ValueError, match="invalid NODATA authority proof"):
+        snap.addresses(bad, HOST, "AAAA")
+
+
+def test_authority_section_is_requested_on_both_transports(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def run(args, *, timeout):
+        assert "+authority" in args and "+noedns" in args and "+norecurse" in args
+        assert args[1] == "@192.0.2.1" and args[-2] == HOST + "."
+        calls.append((args[2], args[-1]))
+        return SimpleNamespace(stdout=EMPTY if args[-1] == "AAAA" else A)
+
+    monkeypatch.setattr(snap.common, "command", run)
+    site, rows = snap.observe("home", "192.0.2.1", [HOST])
+    assert site == "home" and rows == {
+        HOST + "/" + p: {"A": ["192.0.2.1"], "AAAA": []} for p in ("udp", "tcp")
+    }
+    assert calls == [(p, k) for p in ("+notcp", "+tcp") for k in ("A", "AAAA")]
