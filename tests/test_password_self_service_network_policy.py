@@ -266,4 +266,23 @@ def test_password_probe_runs_real_curl_against_loopback_only():
         finally:
             server.shutdown()
             thread.join(3)
-    assert seen == [(path, probe.HOST) for path in probe.PATHS]
+    assert seen == [
+        ("/change-password/", "auth.socrat.alchemmist.xyz"),
+        ("/change-password", "auth.socrat.alchemmist.xyz"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "path", ["/change-password?next=/", "/change-password/?next=/"]
+)
+def test_password_probe_rejects_query_before_transport(monkeypatch, path):
+    from types import SimpleNamespace
+
+    from ci.quality import password_route_probe as probe
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unexpected transport for unreviewed query")
+
+    monkeypatch.setattr(probe, "subprocess", SimpleNamespace(run=forbidden))
+    with pytest.raises(ValueError, match="invalid probe target"):
+        probe.sample(path, ip="192.0.2.1")
