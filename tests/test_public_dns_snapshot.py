@@ -197,3 +197,14 @@ def test_unreviewed_dnssec_denial_is_not_silently_skipped():
     )
     with pytest.raises(ValueError, match="invalid NODATA authority proof"):
         snap.addresses(wire, HOST, "AAAA")
+
+
+def test_positive_with_authority_has_a_distinct_reason():
+    wire = (
+        A.replace("AUTHORITY: 0", "AUTHORITY: 1")
+        + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
+    )
+    with pytest.raises(
+        ValueError, match="unexpected authority section on positive answer"
+    ):
+        snap.addresses(wire, HOST, "A")

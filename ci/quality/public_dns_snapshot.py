@@ -106,8 +106,9 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
         ):
             raise ValueError(missing_soa)
         return []
-    if count and match[3] != "0":
-        raise ValueError(missing_answer)
+    if match[3] != "0":
+        unexpected_authority = "unexpected authority section on positive answer"
+        raise ValueError(unexpected_authority)
     rr = [line.split() for line in (tail[1:] if count else tail)]
     count_mismatch = "answer count mismatch"
     if len(rr) != count:
