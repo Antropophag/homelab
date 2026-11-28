@@ -15,7 +15,7 @@ import yaml
 
 from ci.quality import openhands_public_auth
 from ci.quality.public_dns_snapshot import observe, questions
-from ci.quality.public_web import CATALOG
+from ci.quality.public_web_catalog import CATALOG
 
 BLOG = "www.alchemmist.xyz"
 VENICE = "venice.socrat.alchemmist.xyz"
