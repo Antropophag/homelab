@@ -368,3 +368,60 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+
+
+@pytest.mark.parametrize(
+    ("denial", "redirect", "want"),
+    [
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n303 \n/auth/login?next=%2F",
+            "matched",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n200 application/json',
+            b"",
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"no","detail":"Authentication required"}\n401 application/json',
+            b"",
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n303 \n//other/auth/login",
+            "unexpected-login-target",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n302 \n/auth/login?next=%2F",
+            "unexpected-login-status",
+        ),
+    ],
+)
+def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect, want):
+    from types import SimpleNamespace
+
+    paths = []
+
+    def run(args, **kwargs):
+        path = ("/api/me", "/")[len(paths)]
+        paths.append(path)
+        assert args[-1] == "https://lms.alchemmist.xyz" + path
+        assert args[args.index("--resolve") + 1] == "lms.alchemmist.xyz:443:192.0.2.1"
+        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (
+            path == "/"
+        )
+        assert not {"--cookie", "--insecure", "--location"} & set(args)
+        return subprocess.CompletedProcess(
+            args, 0, denial if path == "/api/me" else redirect
+        )
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks.check(checks.LMS, "192.0.2.1") == want
+    assert paths == (["/api/me", "/"] if redirect else ["/api/me"])
