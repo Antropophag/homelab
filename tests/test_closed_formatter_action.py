@@ -145,6 +145,8 @@ def test_public_response_failure_verdicts(monkeypatch):
 
     for data, verdict in [
         (b"\xff\n200 application/json", "unexpected-response"),
+        (b'{"formatted":"\xff"}\n200 application/json', "unexpected-response"),
+        (b'{"formatted":}\n200 application/json', "unexpected-result"),
         (b"{}\n302 application/json", "unexpected-response"),
         (
             b'{"formatted":"bad","formatted":"int value = 1;\\n"}\n200 application/json',

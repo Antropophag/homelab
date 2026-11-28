@@ -62,13 +62,14 @@ def sample(ip):
         ):
             return "unexpected-response"
         try:
-            if json.loads(body.decode("utf-8"), object_pairs_hook=_unique) != {
-                "formatted": expected + "\n"
-            }:
-                return "unexpected-result"
+            text = body.decode("utf-8")
         except UnicodeDecodeError:
             return "unexpected-response"
+        try:
+            data = json.loads(text, object_pairs_hook=_unique)
         except (ValueError, RecursionError):
+            return "unexpected-result"
+        if data != {"formatted": expected + "\n"}:
             return "unexpected-result"
     return "matched"
 
