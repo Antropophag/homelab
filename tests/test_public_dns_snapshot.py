@@ -173,3 +173,12 @@ def test_soa_identity_matches_legacy_zone_renderer():
         line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")
     ]
     assert soa[3:5] == ["ns1.alchemmist.xyz.", "hostmaster.alchemmist.xyz."]
+
+
+def test_other_zone_question_cannot_use_our_soa():
+    with pytest.raises(ValueError, match="invalid NODATA authority proof"):
+        snap.addresses(
+            EMPTY.replace(";www.alchemmist.xyz.", ";notalchemmist.xyz."),
+            "notalchemmist.xyz",
+            "AAAA",
+        )

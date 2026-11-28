@@ -86,6 +86,8 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
         raise ValueError(missing_answer)
     if count == 0:
         missing_soa = "invalid NODATA authority proof"
+        if not (host.lower() == ZONE or host.lower().endswith("." + ZONE)):
+            raise ValueError(missing_soa)
         if match[3] != "1" or len(tail) != 2 or tail[0] != ";; AUTHORITY SECTION:":
             raise ValueError(missing_soa)
         # This is an observer for the reviewed public zone, not a generic DNS validator.
