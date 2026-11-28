@@ -125,8 +125,8 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
-    if (host, path) in STATUS_REDIRECTS and code == b"302" and mime == b"text/html":
-        return "matched"
+    if (host, path) in STATUS_REDIRECTS:
+        return "matched" if (code, mime) == (b"302", b"text/html") else "unexpected-status-redirect"
     if host == STATUS and path == STATUS_DENIED and code == b"404" and mime == b"text/html":
         return "matched"
     if (

@@ -373,6 +373,12 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 @pytest.mark.parametrize(
     "host,path,wire,want",
     [
+        (
+            checks.KUMA,
+            "/",
+            b"{}\n302 application/json\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
         (checks.STATUS, "/status/socrat", b"\n302 text/html\n/", True),
         (checks.STATUS, "/status/socrat", b"{}\n302 application/json\n/", False),
         (
