@@ -188,3 +188,12 @@ def test_other_zone_question_cannot_use_our_soa():
 def test_reject_invalid_soa_rr_ttl(ttl):
     with pytest.raises(ValueError, match="invalid NODATA authority proof"):
         snap.addresses(EMPTY.replace(" 60 IN SOA", " " + ttl + " IN SOA"), HOST, "AAAA")
+
+
+def test_unreviewed_dnssec_denial_is_not_silently_skipped():
+    wire = (
+        EMPTY.replace("AUTHORITY: 1", "AUTHORITY: 2")
+        + "www.alchemmist.xyz. 60 IN NSEC x.alchemmist.xyz. A NSEC\n"
+    )
+    with pytest.raises(ValueError, match="invalid NODATA authority proof"):
+        snap.addresses(wire, HOST, "AAAA")
