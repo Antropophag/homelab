@@ -411,7 +411,12 @@ def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect,
     paths = []
 
     def run(args, **kwargs):
-        path = ("/api/me", "/")[len(paths)]
+        fixed = {
+            "https://lms.alchemmist.xyz/api/me": "/api/me",
+            "https://lms.alchemmist.xyz/": "/",
+        }
+        assert args[-1] in fixed, "unexpected LMS probe URL"
+        path = fixed[args[-1]]
         paths.append(path)
         assert args[-1] == "https://lms.alchemmist.xyz" + path
         assert args[args.index("--resolve") + 1] == "lms.alchemmist.xyz:443:192.0.2.1"
