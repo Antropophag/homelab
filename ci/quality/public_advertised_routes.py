@@ -5,6 +5,7 @@ only to the configured entrance addresses, never to a destination learned from
 a DNS answer. Unknown IPv4/IPv6 evidence is reported without following it.
 """
 
+import hashlib
 import ipaddress
 import json
 import re
@@ -23,7 +24,11 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+WISHLIST = "wishlist.alchemmist.xyz"
+WISHLIST_MISSING = "/static/ingress-witness-absent.css"
+WISHLIST_CSS_SHA256 = "0517b21fbc2bb477daf4921857a00d5fa1668fe5d1a3b9845a63a3a57c453809"
 PATHS = {
+    WISHLIST: "/static/style.css",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -32,7 +37,11 @@ PATHS = {
     ARGO: "/api/v1/applications",
     HARBOR: "/v2/",
 }
-ADDITIONAL = {ARGO: ("/api/version",), HARBOR: ("/v2", "/api/v2.0/ping")}
+ADDITIONAL = {
+    WISHLIST: (WISHLIST_MISSING,),
+    ARGO: ("/api/version",),
+    HARBOR: ("/v2", "/api/v2.0/ping"),
+}
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
 )
@@ -106,6 +115,21 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host == WISHLIST:
+        if path == PATHS[WISHLIST] and (
+            code,
+            mime,
+            len(body),
+            hashlib.sha256(body).hexdigest(),
+        ) == (b"200", b"text/css", 17556, WISHLIST_CSS_SHA256):
+            return "matched"
+        if path == WISHLIST_MISSING and (code, mime, body) == (
+            b"404",
+            b"application/json",
+            b'{"detail":"Not Found"}',
+        ):
+            return "matched"
+        return "unexpected-static-response"
     if (
         host == BLOG
         and code == b"200"

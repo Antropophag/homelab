@@ -368,3 +368,44 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+
+
+def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
+    import hashlib
+    from types import SimpleNamespace
+
+    css = b"x" * 17556
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+    for first, last, expected in [
+        (css, b'{"detail":"Not Found"}\n404 application/json', "matched"),
+        (css, b"{}\n404 application/json", "unexpected-static-response"),
+        (
+            css,
+            b'{"detail":"Not Found"}\n200 application/json',
+            "unexpected-static-response",
+        ),
+        (css[:-1] + b"y", None, "unexpected-static-response"),
+    ]:
+        urls = []
+
+        def run(args, **kwargs):
+            assert (
+                args[args.index("--resolve") + 1]
+                == "wishlist.alchemmist.xyz:443:192.0.2.1"
+            )
+            assert not {"--cookie", "--location", "--insecure"} & set(args)
+            urls.append(args[-1])
+            body = first + b"\n200 text/css" if len(urls) == 1 else last
+            return subprocess.CompletedProcess(args, 0, body)
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        assert checks.check(checks.WISHLIST, "192.0.2.1") == expected
+        assert urls == ["https://wishlist.alchemmist.xyz/static/style.css"] + (
+            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"]
+            if last
+            else []
+        )
