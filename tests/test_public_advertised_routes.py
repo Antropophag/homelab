@@ -411,8 +411,15 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
         )
 
 
-@pytest.mark.parametrize("length", [17555, 17557])
-def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length):
+@pytest.mark.parametrize(
+    "length,want",
+    [
+        (17555, "unexpected-static-response"),
+        (17556, "matched"),
+        (17557, "unexpected-static-response"),
+    ],
+)
+def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length, want):
     import hashlib
 
     css = b"x" * length
@@ -427,7 +434,10 @@ def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length):
         "subprocess",
         SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
     )
-    assert checks.check(checks.WISHLIST, "192.0.2.1") == "unexpected-static-response"
+    assert (
+        checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST])
+        == want
+    )
 
 
 @pytest.mark.parametrize(
