@@ -1,4 +1,5 @@
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -372,7 +373,6 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
 def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
     import hashlib
-    from types import SimpleNamespace
 
     css = b"x" * 17556
     monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
@@ -422,7 +422,11 @@ def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length):
         assert args[-1] == "https://wishlist.alchemmist.xyz/static/style.css"
         return subprocess.CompletedProcess(args, 0, css + b"\n200 text/css")
 
-    monkeypatch.setattr(checks.subprocess, "run", run)
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
     assert checks.check(checks.WISHLIST, "192.0.2.1") == "unexpected-static-response"
 
 
@@ -445,5 +449,9 @@ def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
             + b"\n404 application/json; charset=utf-8",
         )
 
-    monkeypatch.setattr(checks.subprocess, "run", run)
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
     assert checks._path(checks.WISHLIST, "192.0.2.1", checks.WISHLIST_MISSING) == want
