@@ -47,7 +47,18 @@ def fixture(namespace):
             or spec.get("automountServiceAccountToken") is not False
             or container["image"] != PIN
             or container["ports"] != [{"containerPort": 5173}]
-            or set(container) != {"name", "image", "imagePullPolicy", "ports", "resources"}
+            or (
+                "readinessProbe" in container
+                and container["readinessProbe"]
+                != {
+                    "httpGet": {"path": "/", "port": 5173},
+                    "periodSeconds": 5,
+                    "timeoutSeconds": 2,
+                    "failureThreshold": 2,
+                }
+            )
+            or set(container) - {"readinessProbe"}
+            != {"name", "image", "imagePullPolicy", "ports", "resources"}
             or container["imagePullPolicy"] != "IfNotPresent"
         ):
             raise ValueError("unreviewed Cats runtime")

@@ -167,6 +167,54 @@ def test_cache_fixture_reports_malformed_owner_shape(monkeypatch):
         cache.fixture("cats-cache-proof-1234567890")
 
 
+def test_fixture_preserves_only_the_reviewed_http_readiness(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from ci.quality import cats_cached_fixture as cache
+
+    ns = "cats-cache-proof-1234567890"
+    docs = list(
+        yaml.safe_load_all(
+            subprocess.check_output(
+                [
+                    "helm",
+                    "template",
+                    "cats",
+                    str(ROOT / "charts/cats"),
+                    "-n",
+                    ns,
+                    "-f",
+                    str(ROOT / "deploy/cats/values.yaml"),
+                ]
+            )
+        )
+    )
+    c = next(d for d in docs if d and d["kind"] == "Deployment")["spec"]["template"][
+        "spec"
+    ]["containers"][0]
+    probe = {
+        "httpGet": {"path": "/", "port": 5173},
+        "periodSeconds": 5,
+        "timeoutSeconds": 2,
+        "failureThreshold": 2,
+    }
+    c["readinessProbe"] = probe
+    monkeypatch.setattr(
+        cache,
+        "subprocess",
+        SimpleNamespace(check_output=lambda *_: yaml.safe_dump_all(docs).encode()),
+    )
+    assert all(
+        p["spec"]["containers"][0]["readinessProbe"] == probe
+        for p in cache.fixture(ns)[2:]
+    )
+    probe["httpGet"]["port"] = 5174
+    with pytest.raises(ValueError, match="unreviewed Cats runtime"):
+        cache.fixture(ns)
+
+
 if __name__ == "__main__":
     import pytest
 
