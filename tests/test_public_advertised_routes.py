@@ -424,3 +424,26 @@ def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length):
 
     monkeypatch.setattr(checks.subprocess, "run", run)
     assert checks.check(checks.WISHLIST, "192.0.2.1") == "unexpected-static-response"
+
+
+@pytest.mark.parametrize(
+    "suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")]
+)
+def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
+    monkeypatch, suffix, want
+):
+    def run(args, **kwargs):
+        assert (
+            args[-1]
+            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
+        )
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            b'{"detail":"Not Found"}'
+            + suffix
+            + b"\n404 application/json; charset=utf-8",
+        )
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    assert checks._path(checks.WISHLIST, "192.0.2.1", checks.WISHLIST_MISSING) == want
