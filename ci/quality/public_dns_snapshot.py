@@ -98,9 +98,9 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
             or soa[0].lower() != ZONE + "."
             or soa[2:4] != ["IN", "SOA"]
             or [n.lower() for n in soa[4:6]] != ["ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
-            or not all(
-                re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in (soa[1], *soa[6:])
-            )
+            or not re.fullmatch(r"[0-9]{1,10}", soa[1])
+            or int(soa[1]) >= 2**31
+            or not all(re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in soa[6:])
         ):
             raise ValueError(missing_soa)
         return []

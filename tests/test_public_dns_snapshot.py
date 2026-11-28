@@ -182,3 +182,9 @@ def test_other_zone_question_cannot_use_our_soa():
             "notalchemmist.xyz",
             "AAAA",
         )
+
+
+@pytest.mark.parametrize("ttl", ["not-a-number", "2147483648"])
+def test_reject_invalid_soa_rr_ttl(ttl):
+    with pytest.raises(ValueError, match="invalid NODATA authority proof"):
+        snap.addresses(EMPTY.replace(" 60 IN SOA", " " + ttl + " IN SOA"), HOST, "AAAA")
