@@ -412,7 +412,10 @@ def test_status_policy_peer(monkeypatch, host, path, wire, want):
     assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
 
     def run(args, **kwargs):
-        assert args[args.index("--write-out") + 1].endswith(r"\n%header{location}")
+        assert (
+            args[args.index("--write-out") + 1]
+            == r"\n%{response_code} %{content_type}\n%header{location}"
+        )
         assert (
             args[-1] == "https://" + host + path
             and args[args.index("--resolve") + 1] == host + ":443:192.0.2.1"
@@ -450,6 +453,7 @@ def test_real_curl_location_framing_with_and_without_header(monkeypatch):
             if len(seen) == 1:
                 self.send_header("Location", "/")
             self.end_headers()
+            self.wfile.write(b"policy body\n302 text/html\n/\n")
 
         def log_message(self, *args):
             pass
