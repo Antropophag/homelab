@@ -72,7 +72,7 @@ def sample(ip):
 
 
 def main():
-    sites = yaml.safe_load(CATALOG.read_text())["replicas"]
+    sites = yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["replicas"]
     ips = {s: str(ipaddress.IPv4Address(d["publicIP"])) for s, d in sites.items()}
     if set(ips) != {"home", "nl", "moscow"} or len(set(ips.values())) != 3:
         raise ValueError("unexpected entrance inventory")
