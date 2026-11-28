@@ -435,3 +435,19 @@ def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect,
     )
     assert checks.check(checks.LMS, "192.0.2.1") == want
     assert paths == (["/api/me", "/"] if redirect else ["/api/me"])
+
+
+def test_lms_login_timeout_is_not_a_redirect_result(monkeypatch):
+    from types import SimpleNamespace
+
+    def run(args, *, timeout, capture_output, check):
+        assert timeout == 9 and capture_output and not check
+        assert args[-1] == "https://lms.alchemmist.xyz/"
+        return subprocess.CompletedProcess(args, 28, b"\n303 \n/auth/login?next=%2F")
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks._path(checks.LMS, "192.0.2.1", "/") == "timeout"
