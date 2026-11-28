@@ -7,6 +7,7 @@ import re
 import subprocess
 
 import yaml
+
 from ci.quality import common
 from ci.quality.public_web import CATALOG, ZONE
 
