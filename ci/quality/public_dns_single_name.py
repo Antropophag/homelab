@@ -97,6 +97,7 @@ def rehearse(
     ip = str(ipaddress.IPv4Address(address_value))
     render = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
     result: dict[str, object] | None = None
+    matched_candidate: str | None = None
     matches = 0
     for home, nl, mhome, mmoscow in itertools.product((False, True), repeat=4):
         kwargs = {"monori_health": (mhome, mmoscow)}
@@ -105,8 +106,9 @@ def rehearse(
             continue
         candidate = render(serial, home, nl, **kwargs, web_answers={record: ip})
         d = delta(old, candidate, ip, serial, record=record)
-        if result is not None and result != d:
+        if matched_candidate is not None and matched_candidate != candidate:
             raise ValueError(MSG_AMBIGUOUS_CANDIDATE)
+        matched_candidate = candidate
         result = d
         matches += 1
     if result is None:

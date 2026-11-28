@@ -102,3 +102,24 @@ def test_monori_delta_binds_owner_and_preserves_neighbors(site):
     cat["hosts"]["monori"]["monori.alchemmist.xyz"]["tlsSourceName"] = "other"
     with pytest.raises(ValueError, match="unreviewed ordinary name"):
         audit.rehearse(cat, site, 42, digest, record="monori")
+
+
+def test_same_summary_but_different_candidate_bytes_is_ambiguous(monkeypatch):
+    from types import SimpleNamespace
+
+    cat = yaml.safe_load(audit.CATALOG.read_text())
+    old = "monori IN A 192.0.2.1\n@ IN MX 10 mail\n"
+    digest = hashlib.sha256(old.encode()).hexdigest()
+
+    def render(serial, home, nl, *, monori_health, web_answers=None):
+        if web_answers is None:
+            return old
+        owner = "monori IN A " + web_answers["monori"] + "\n"
+        other = "@ IN MX 10 mail\n"
+        return owner + other if monori_health[1] else other + owner
+
+    monkeypatch.setattr(
+        audit, "runpy", SimpleNamespace(run_path=lambda _: {"render": render})
+    )
+    with pytest.raises(ValueError, match="ambiguous candidate"):
+        audit.rehearse(cat, "nl", 42, digest, record="monori")
