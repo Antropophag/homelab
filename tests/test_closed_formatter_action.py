@@ -136,6 +136,13 @@ def test_public_formatter_requires_two_distinct_results_and_fixed_https_peer(
 
     monkeypatch.setattr(witness, "subprocess", SimpleNamespace(run=run))
     assert witness.sample("192.0.2.1") == "matched"
+
+
+def test_public_response_failure_verdicts(monkeypatch):
+    from types import SimpleNamespace
+
+    from ci.quality import fq_public_action as witness
+
     for data, verdict in [
         (b"{}\n302 application/json", "unexpected-response"),
         (
