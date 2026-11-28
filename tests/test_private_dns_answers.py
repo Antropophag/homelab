@@ -170,7 +170,7 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
     )
     seen = []
     for resource in yaml.safe_load_all(fleet.read_text(encoding="utf-8")):
-        if resource["kind"] != "ConfigMap":
+        if resource["kind"] != "ConfigMap" or "db.alchemmist.xyz" not in resource["data"]:
             continue
         zone = resource["data"]["db.alchemmist.xyz"].splitlines()
         (origin,) = [line.split()[1] for line in zone if line.startswith("$ORIGIN ")]
@@ -191,8 +191,6 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
             ["monori.alchemmist.xyz"],
         )
         seen.append(resource["metadata"]["name"])
-    assert sorted(seen) == [
-        "authority-home-dns",
-        "authority-moscow-dns",
-        "authority-nl-dns",
-    ]
+    replicas = yaml.safe_load(audit.CATALOG.read_text(encoding="utf-8"))["replicas"]
+    expected = sorted("authority-" + site + "-dns" for site in replicas)
+    assert expected and sorted(seen) == expected
