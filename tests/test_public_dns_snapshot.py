@@ -208,3 +208,23 @@ def test_positive_with_authority_has_a_distinct_reason():
         ValueError, match="unexpected authority section on positive answer"
     ):
         snap.addresses(wire, HOST, "A")
+
+
+def test_unsupported_positive_authority_does_not_erase_neighbor_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    def run(args, **kwargs):
+        wire = A if args[-1] == "A" else EMPTY
+        if args[-1] == "A" and args[2] == "+tcp":
+            wire = (
+                wire.replace("AUTHORITY: 0", "AUTHORITY: 1")
+                + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
+            )
+        return SimpleNamespace(stdout=wire)
+
+    monkeypatch.setattr(snap.common, "command", run)
+    _, rows = snap.observe("home", "192.0.2.1", [HOST])
+    assert rows == {
+        HOST + "/udp": {"A": ["192.0.2.1"], "AAAA": []},
+        HOST + "/tcp": {"A": None, "AAAA": []},
+    }
