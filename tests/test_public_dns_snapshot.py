@@ -150,3 +150,11 @@ def test_authority_section_is_requested_on_both_transports(monkeypatch):
         HOST + "/" + p: {"A": ["192.0.2.1"], "AAAA": []} for p in ("udp", "tcp")
     }
     assert calls == [(p, k) for p in ("+notcp", "+tcp") for k in ("A", "AAAA")]
+
+
+def test_mixed_case_soa_names():
+    leading, soa = EMPTY.split(";; AUTHORITY SECTION:\n")
+    assert (
+        snap.addresses(leading + ";; AUTHORITY SECTION:\n" + soa.upper(), HOST, "AAAA")
+        == []
+    )
