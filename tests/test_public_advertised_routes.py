@@ -503,3 +503,18 @@ def test_real_curl_location_framing_with_and_without_header(monkeypatch):
             server.shutdown()
             t.join(3)
     assert seen == ["/status/socrat"] * 2
+
+
+def test_status_policy_paths_are_disjoint_and_fully_classified():
+    redirects = set(checks.STATUS_REDIRECTS)
+    nonredirects = {
+        (checks.STATUS, checks.PATHS[checks.STATUS]),
+        (checks.STATUS, checks.STATUS_DENIED),
+    }
+    assert redirects == {(checks.STATUS, "/status/socrat"), (checks.KUMA, "/")}
+    assert len(nonredirects) == 2 and redirects.isdisjoint(nonredirects)
+    assert redirects | nonredirects == {
+        (host, path)
+        for host in (checks.STATUS, checks.KUMA)
+        for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    }
