@@ -430,3 +430,64 @@ def test_status_policy_peer(monkeypatch, host, path, wire, want):
         SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
     )
     assert (checks._path(host, "192.0.2.1", path) == "matched") is want
+
+
+def test_real_curl_location_framing_with_and_without_header(monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from types import SimpleNamespace
+
+    seen = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/status/socrat"
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Content-Type", "text/html")
+            if len(seen) == 1:
+                self.send_header("Location", "/")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Redirect) as server:
+        t = Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def run(args, **kwargs):
+            # Exercise curl's actual write-out expansion on loopback, not external TLS.
+            fmt = args[args.index("--write-out") + 1]
+            return subprocess.run(
+                [
+                    "curl",
+                    "--disable",
+                    "--noproxy",
+                    "*",
+                    "--silent",
+                    "--proto",
+                    "=http",
+                    "--max-time",
+                    "3",
+                    "--write-out",
+                    fmt,
+                    f"http://127.0.0.1:{server.server_port}/status/socrat",
+                ],
+                **kwargs,
+            )
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        try:
+            assert [
+                checks._path(checks.STATUS, "192.0.2.1", "/status/socrat")
+                for _ in range(2)
+            ] == ["matched", "unexpected-status-location"]
+        finally:
+            server.shutdown()
+            t.join(3)
+    assert seen == ["/status/socrat"] * 2
