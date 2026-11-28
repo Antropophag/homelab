@@ -23,7 +23,10 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+PR_AGENT = "pr-agent.socrat.alchemmist.xyz"
+PR_AGENT_ABSENT = "/closed-probe-does-not-exist"
 PATHS = {
+    PR_AGENT: "/",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -32,7 +35,11 @@ PATHS = {
     ARGO: "/api/v1/applications",
     HARBOR: "/v2/",
 }
-ADDITIONAL = {ARGO: ("/api/version",), HARBOR: ("/v2", "/api/v2.0/ping")}
+ADDITIONAL = {
+    PR_AGENT: (PR_AGENT_ABSENT,),
+    ARGO: ("/api/version",),
+    HARBOR: ("/v2", "/api/v2.0/ping"),
+}
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
 )
@@ -118,9 +125,14 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR)):
+    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, PR_AGENT)):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
+            if host == PR_AGENT and (path, code, data) in (
+                ("/", b"200", {"status": "ok"}),
+                (PR_AGENT_ABSENT, b"404", {"detail": "Not Found"}),
+            ):
+                return "matched"
             if host == ARGO and isinstance(data, dict):
                 if (
                     path == "/api/version"
