@@ -147,6 +147,26 @@ def test_cache_fixture_is_disposable_no_pull_and_not_a_listener_release():
         )
 
 
+def test_cache_fixture_reports_malformed_owner_shape(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    from ci.quality import cats_cached_fixture as cache
+
+    monkeypatch.setattr(
+        cache,
+        "subprocess",
+        SimpleNamespace(
+            check_output=lambda *_: (
+                b"kind: Deployment\nspec: {}\n---\nkind: ServiceAccount\n"
+            )
+        ),
+    )
+    with pytest.raises(ValueError, match="unreviewed Cats runtime"):
+        cache.fixture("cats-cache-proof-1234567890")
+
+
 if __name__ == "__main__":
     import pytest
 

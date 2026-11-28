@@ -35,21 +35,24 @@ def fixture(namespace):
         )
         if x
     ]
-    (sa,) = [x for x in docs if x["kind"] == "ServiceAccount"]
-    (dep,) = [x for x in docs if x["kind"] == "Deployment"]
-    spec = dep["spec"]["template"]["spec"]
-    (container,) = spec["containers"]
-    if (
-        sa["metadata"] != {"name": "cats", "namespace": namespace}
-        or sa.get("automountServiceAccountToken") is not False
-        or spec.get("serviceAccountName") != "cats"
-        or spec.get("automountServiceAccountToken") is not False
-        or container["image"] != PIN
-        or container["ports"] != [{"containerPort": 5173}]
-        or set(container) != {"name", "image", "imagePullPolicy", "ports", "resources"}
-        or container["imagePullPolicy"] != "IfNotPresent"
-    ):
-        raise ValueError("unreviewed Cats runtime")
+    try:
+        (sa,) = [x for x in docs if x["kind"] == "ServiceAccount"]
+        (dep,) = [x for x in docs if x["kind"] == "Deployment"]
+        spec = dep["spec"]["template"]["spec"]
+        (container,) = spec["containers"]
+        if (
+            sa["metadata"] != {"name": "cats", "namespace": namespace}
+            or sa.get("automountServiceAccountToken") is not False
+            or spec.get("serviceAccountName") != "cats"
+            or spec.get("automountServiceAccountToken") is not False
+            or container["image"] != PIN
+            or container["ports"] != [{"containerPort": 5173}]
+            or set(container) != {"name", "image", "imagePullPolicy", "ports", "resources"}
+            or container["imagePullPolicy"] != "IfNotPresent"
+        ):
+            raise ValueError("unreviewed Cats runtime")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise ValueError("unreviewed Cats runtime") from exc
     policy = {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
