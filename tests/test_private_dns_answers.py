@@ -91,7 +91,9 @@ def test_all_sites_attempted_without_partial_success(
             message = "invalid batch"
             raise ValueError(message)
 
-    expected = [(label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")]
+    expected = [
+        (label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")
+    ]
     assert audit.KUBE == [
         "kubectl",
         "--context=Socrat",
@@ -104,3 +106,50 @@ def test_all_sites_attempted_without_partial_success(
     assert len(seen) == len(expected)
     assert set(seen) == set(expected)
     assert capsys.readouterr().out.count("not verified") == int(failed is not None)
+
+
+NODATA = """;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 15
+;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0
+;; QUESTION SECTION:
+;monori.alchemmist.xyz. IN AAAA
+;; AUTHORITY SECTION:
+alchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 2026112601 60 30 604800 60
+"""
+
+
+def test_private_aaaa_nodata():
+    audit.check_empty_aaaa(NODATA, ["monori.alchemmist.xyz"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("NOERROR", "NXDOMAIN"),
+        ("qr aa", "qr"),
+        ("qr aa", "qr aa tc"),
+        ("ANSWER: 0", "ANSWER: 1"),
+        ("AUTHORITY: 1", "AUTHORITY: 0"),
+        ("IN AAAA", "IN A"),
+        (";monori.", ";cats."),
+        ("ns1.", "ns3."),
+        ("xyz. 60 IN SOA", "other. 60 IN SOA"),
+        ("604800", "4294967296"),
+        (" 30 ", " -1 "),
+    ],
+)
+def test_private_aaaa_refuses_incomplete_or_wrong_evidence(old, new):
+    with pytest.raises(ValueError):
+        audit.check_empty_aaaa(NODATA.replace(old, new), ["monori.alchemmist.xyz"])
+
+
+def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
+    wire = (
+        ";; Got answer:\n"
+        + NODATA
+        + "\n;; Got answer:\n"
+        + NODATA.replace(";monori.", ";cats.")
+    )
+    names = ["monori.alchemmist.xyz", "cats.alchemmist.xyz"]
+    audit.check_empty_aaaa(wire, names)
+    with pytest.raises(ValueError, match="incomplete AAAA batch"):
+        audit.check_empty_aaaa(NODATA, names)
