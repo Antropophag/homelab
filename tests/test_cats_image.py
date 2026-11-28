@@ -62,10 +62,6 @@ class CatsImageTest(unittest.TestCase):
         assert "image: alchemmist/cats:test-version" in manifest
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def test_cats_asset_witness_requires_complete_fixed_peer_responses(monkeypatch):
     import hashlib
     from types import SimpleNamespace
@@ -87,6 +83,8 @@ def test_cats_asset_witness_requires_complete_fixed_peer_responses(monkeypatch):
     ]:
         assert not cats.matches(path, bad)
 
+    codes = iter((63, 0))
+
     def run(args, *, timeout, capture_output):
         assert (
             args[-1] == "https://" + cats.HOST + path
@@ -94,7 +92,7 @@ def test_cats_asset_witness_requires_complete_fixed_peer_responses(monkeypatch):
             and args[args.index("--max-filesize") + 1] == str(len(body))
         )
         assert not {"--location", "--insecure", "--cookie"} & set(args)
-        return subprocess.CompletedProcess(args, 63, stdout=reply)
+        return subprocess.CompletedProcess(args, next(codes), stdout=reply)
 
     monkeypatch.setattr(
         cats,
@@ -102,6 +100,7 @@ def test_cats_asset_witness_requires_complete_fixed_peer_responses(monkeypatch):
         SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
     )
     assert cats.sample(ip="192.0.2.1") == {path: False}
+    assert cats.sample(ip="192.0.2.1") == {path: True}
 
 
 def test_cache_fixture_is_disposable_no_pull_and_not_a_listener_release():
@@ -146,3 +145,9 @@ def test_cache_fixture_is_disposable_no_pull_and_not_a_listener_release():
             and s["containers"][0]["image"] == PIN
             and s["containers"][0]["imagePullPolicy"] == "Never"
         )
+
+
+if __name__ == "__main__":
+    import pytest
+
+    raise SystemExit(pytest.main([__file__]))
