@@ -23,7 +23,16 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+STATUS = "status.alchemmist.xyz"
+KUMA = "kuma.socrat.alchemmist.xyz"
+STATUS_REDIRECTS = {
+    (STATUS, "/status/socrat"): b"/",
+    (KUMA, "/"): b"https://status.alchemmist.xyz/",
+}
+STATUS_DENIED = "/closed-policy-check"
 PATHS = {
+    STATUS: "/api/v1/config",
+    KUMA: "/",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -32,7 +41,11 @@ PATHS = {
     ARGO: "/api/v1/applications",
     HARBOR: "/v2/",
 }
-ADDITIONAL = {ARGO: ("/api/version",), HARBOR: ("/v2", "/api/v2.0/ping")}
+ADDITIONAL = {
+    STATUS: ("/status/socrat", STATUS_DENIED),
+    ARGO: ("/api/version",),
+    HARBOR: ("/v2", "/api/v2.0/ping"),
+}
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
 )
@@ -61,6 +74,7 @@ def check(host, ip):
 def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
+    status_policy = host in (STATUS, KUMA)
     args = [
         "curl",
         "--disable",
@@ -81,7 +95,8 @@ def _path(host, ip, path):
         "Accept-Encoding: identity",
         "--write-out",
         "\\n%{response_code} %{content_type}"
-        + ("\\n%header{www-authenticate}" if registry else ""),
+        + ("\\n%header{www-authenticate}" if registry else "")
+        + ("\\n%header{location}" if status_policy else ""),
         url,
     ]
     try:
@@ -101,11 +116,19 @@ def _path(host, ip, path):
         output, sep, challenge = output.rpartition(b"\n")
         if not sep or challenge != CHALLENGE:
             return "unexpected-registry-challenge"
+    if status_policy:
+        output, sep, location = output.rpartition(b"\n")
+        if not sep or location != STATUS_REDIRECTS.get((host, path), b""):
+            return "unexpected-status-location"
     body, marker, metadata = output.rpartition(b"\n")
     code, _, ct = metadata.partition(b" ")
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if (host, path) in STATUS_REDIRECTS and code == b"302":
+        return "matched"
+    if host == STATUS and path == STATUS_DENIED and code == b"404" and mime == b"text/html":
+        return "matched"
     if (
         host == BLOG
         and code == b"200"
@@ -118,9 +141,20 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR)):
+    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, STATUS)):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
+            if (
+                host == STATUS
+                and path == PATHS[STATUS]
+                and code == b"200"
+                and isinstance(data, dict)
+                and set(data) == {"announcements", "authenticated", "oidc"}
+                and isinstance(data["announcements"], list)
+                and data["authenticated"] is True
+                and data["oidc"] is False
+            ):
+                return "matched"
             if host == ARGO and isinstance(data, dict):
                 if (
                     path == "/api/version"

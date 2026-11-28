@@ -368,3 +368,65 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+
+
+@pytest.mark.parametrize(
+    "host,path,wire,want",
+    [
+        (checks.STATUS, "/status/socrat", b"\n302 text/html\n/", True),
+        (
+            checks.STATUS,
+            "/status/socrat",
+            b"\n302 text/html\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.KUMA, "/", b"\n302 text/html\nhttps://status.alchemmist.xyz/", True),
+        (checks.KUMA, "/", b"\n301 text/html\nhttps://status.alchemmist.xyz/", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n", True),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/plain\n", False),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            True,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":1,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":false,"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+    ],
+)
+def test_status_policy_peer(monkeypatch, host, path, wire, want):
+    from types import SimpleNamespace
+
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+
+    def run(args, **kwargs):
+        assert args[args.index("--write-out") + 1].endswith(r"\n%header{location}")
+        assert (
+            args[-1] == "https://" + host + path
+            and args[args.index("--resolve") + 1] == host + ":443:192.0.2.1"
+        )
+        assert not {
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--data",
+            "--request",
+        } & set(args)
+        return subprocess.CompletedProcess(args, 0, wire)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks._path(host, "192.0.2.1", path) == "matched") is want
