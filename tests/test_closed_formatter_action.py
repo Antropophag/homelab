@@ -144,6 +144,7 @@ def test_public_response_failure_verdicts(monkeypatch):
     from ci.quality import fq_public_action as witness
 
     for data, verdict in [
+        (b"\xff\n200 application/json", "unexpected-response"),
         (b"{}\n302 application/json", "unexpected-response"),
         (
             b'{"formatted":"bad","formatted":"int value = 1;\\n"}\n200 application/json',

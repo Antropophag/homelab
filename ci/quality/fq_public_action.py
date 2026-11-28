@@ -66,6 +66,8 @@ def sample(ip):
                 "formatted": expected + "\n"
             }:
                 return "unexpected-result"
+        except UnicodeDecodeError:
+            return "unexpected-response"
         except (ValueError, RecursionError):
             return "unexpected-result"
     return "matched"
