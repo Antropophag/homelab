@@ -228,3 +228,10 @@ def test_unsupported_positive_authority_does_not_erase_neighbor_evidence(monkeyp
         HOST + "/udp": {"A": ["192.0.2.1"], "AAAA": []},
         HOST + "/tcp": {"A": None, "AAAA": []},
     }
+
+
+def test_soa_ttl_and_serial_have_distinct_inclusive_upper_bounds():
+    wire = EMPTY.replace(" 60 IN SOA", " 2147483647 IN SOA").replace(
+        " 12 60 30", " 4294967295 60 30"
+    )
+    assert snap.addresses(wire, HOST, "AAAA") == []
