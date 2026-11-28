@@ -234,3 +234,36 @@ def test_password_loopback_control_uses_only_plain_http_on_local_forward(monkeyp
     assert probe.sample(probe.ROOT + "/", local_port=29864) == "matched"
     with pytest.raises(ValueError):
         probe.sample(probe.ROOT + "/", local_port=29864, ip="192.0.2.1")
+
+
+def test_password_probe_runs_real_curl_against_loopback_only():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from ci.quality import password_route_probe as probe
+
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Host")))
+            if self.path not in probe.EXPECTED:
+                self.send_error(404)
+                return
+            self.send_response(302)
+            self.send_header("Location", probe.EXPECTED[self.path])
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for path in probe.PATHS:
+                assert probe.sample(path, local_port=server.server_port) == "matched"
+        finally:
+            server.shutdown()
+            thread.join(3)
+    assert seen == [(path, probe.HOST) for path in probe.PATHS]
