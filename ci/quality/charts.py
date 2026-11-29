@@ -570,10 +570,11 @@ class Pins:
                     )
 
 
-def provider_registry() -> ProviderRegistry:
+def provider_registry(directory: Path | None = None) -> ProviderRegistry:
     """Load and verify the pinned cross-source provider and contract registry."""
     entries = {}
-    directory = ROOT / "ci/quality/providers"
+    if directory is None:
+        directory = ROOT / "ci/quality/providers"
     paths = sorted(directory.glob("*.yaml"))
     for path in paths:
         data = yaml.safe_load(path.read_text())

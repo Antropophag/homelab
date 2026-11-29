@@ -1,5 +1,8 @@
 """Offline negative control for the monitoring health Service (requires manifest tools)."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from ci.quality.charts import Pins, apply_release_namespace, provider_registry, RenderTarget, authentik_accounts, kube_lint, render, targets
 from ci.quality.closed_root_backend import entries, plain, view
 
@@ -222,24 +225,22 @@ def registry_semantics() -> None:
         "registered provider still produced findings for covered rules",
     )
     # Loader validation: unconvinced evidence must fail the run.
-    from ci.quality import charts
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "invalid.yaml"
+        path.write_text(
+            "version: 1\nentries:\n"
+            "- consumer: registry-semantics\n  kind: Secret\n"
+            "  namespace: nobody\n  name: never-checked\n"
+            "  checks: [env-value-from]\n"
+            "  evidence: ci/quality/providers/README.md\n"
+        )
+        try:
+            provider_registry(Path(directory))
+        except ValueError:
+            pass
+        else:
+            raise ValueError("registry loader accepted unconvinced evidence")
 
-    path = charts.ROOT / "ci/quality/providers/_control-invalid.yaml"
-    path.write_text(
-        "version: 1\nentries:\n"
-        "- consumer: registry-semantics\n  kind: Secret\n"
-        "  namespace: nobody\n  name: never-checked\n"
-        "  checks: [env-value-from]\n"
-        "  evidence: ci/quality/providers/README.md\n"
-    )
-    try:
-        provider_registry()
-    except ValueError:
-        pass
-    else:
-        raise ValueError("registry loader accepted unconvinced evidence")
-    finally:
-        path.unlink()
 
 
 def one_shot_probe_semantics() -> None:
