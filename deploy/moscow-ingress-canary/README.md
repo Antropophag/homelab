@@ -8,8 +8,9 @@ needed. Its private-probe ingress policy remains in effect. Only the Moscow
 controller Pods may reach this marker over TCP/18081; the marker needs no token
 or outbound connection. There is no Service of type LoadBalancer or NodePort.
 
-After Git adoption, use the private controller, not the marker's ClusterIP,
-for route acceptance. Send `GET /ingress-check` with the fixed Host
+After initial Git adoption the route is off: expect a private controller 404.
+After separately approved private activation, use the controller, not the marker's
+ClusterIP, for acceptance. Send `GET /ingress-check` with the fixed Host
 `ingress-canary-moscow.alchemmist.xyz`: expect 200, the ASCII line
 `moscow-ingress-canary-v1` with a trailing newline, and `Cache-Control: no-store`.
 An unknown Host, trailing slash, POST, or absent HTTP-01 challenge must not
