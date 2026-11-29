@@ -247,3 +247,20 @@ class ScrapeConfigTests(unittest.TestCase):
             SCRAPE.assets({"credentials_file": "/etc/otel/source-auth/../outside"})
         with pytest.raises(ValueError):
             SCRAPE.assets({"credentials_file": "/etc/shadow"})
+
+
+def test_native_scrape_cost_is_scoped_and_idempotent() -> None:
+    base = "serviceMonitor/cattle-monitoring-system/kube-prometheus-stack-"
+    src = {
+        "scrape_configs": [
+            {"job_name": base + n, "scrape_interval": "5s"}
+            for n in ("kubelet/0", "kubelet/1", "apiserver/0", "grafana/0")
+        ]
+    }
+    result = SCRAPE.select_native_scrape_cost(src)
+    assert SCRAPE.select_native_scrape_cost(result) == result
+    kube, cadvisor, api, grafana = result["scrape_configs"]
+    assert [cadvisor, api] == src["scrape_configs"][1:3]
+    assert kube["metric_relabel_configs"][0]["regex"].endswith("_count")
+    assert grafana["scrape_interval"] == "15s"
+    assert src["scrape_configs"][-1]["scrape_interval"] == "5s"

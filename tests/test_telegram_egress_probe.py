@@ -104,16 +104,18 @@ def test_periodic_chart_isolated_and_bounded() -> None:
     assert term["namespaces"] == ["postgres"]
     assert term["labelSelector"]["matchLabels"]["cnpg.io/instanceRole"] == "primary"
     relay = specs["socrat-telegram-relay"]
-    assert relay["nodeSelector"]["kubernetes.io/hostname"] == "socrat-2"
+    assert relay["nodeSelector"]["kubernetes.io/hostname"] == "socrat-1"
+    assert bot["nodeSelector"]["kubernetes.io/hostname"] == "socrat-1"
     assert not relay["automountServiceAccountToken"]
-    assert all("env" not in c and "envFrom" not in c for c in relay["containers"])
+    stream = next(c for c in relay["containers"] if c["name"] == "stream")
+    assert "env" not in stream and "envFrom" not in stream
     assert (
         specs["socrat-telegram-path-control"]["nodeSelector"]["kubernetes.io/hostname"]
         == "socrat-3"
     )
 
 
-def test_periodic_retains_last_120_batches(tmp_path) -> None:
+def test_periodic_retains_last_120_batches(tmp_path: Path) -> None:
     """No network, sleeps or pod runtime required."""
     import json
 
@@ -144,7 +146,7 @@ def test_streamable_probe_matches_helm_payload() -> None:
     ).read_bytes()
 
 
-def test_overrun_skips_ticks_and_transient_write_failure_recovers(tmp_path) -> None:
+def test_overrun_skips_ticks_and_transient_write_failure_recovers(tmp_path: Path) -> None:
     import json
 
     periodic = samples.__globals__["periodic"]

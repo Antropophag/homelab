@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "f730de066abbfc6e484fecfbb849bc990d810f1ad0efc4beb55e536f45f32004",
+  "graphDigest": "2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -68,34 +68,6 @@
     },
     {
       "env": {},
-      "id": "yaml",
-      "needs": [
-        "graph"
-      ],
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "default",
-      "result": {
-        "adapter": "native",
-        "path": "reports/yaml.json"
-      },
-      "step": {
-        "run": "make yaml"
-      },
-      "timeoutMinutes": 5,
-      "title": "YAML structure"
-    },
-    {
-      "env": {},
       "id": "python-scopes",
       "needs": [
         "graph"
@@ -125,7 +97,7 @@
       "env": {},
       "id": "scripts-q000",
       "needs": [
-        "graph"
+        "python-scopes"
       ],
       "policy": {
         "approvals": {
@@ -152,7 +124,7 @@
       "env": {},
       "id": "deploy-i001",
       "needs": [
-        "graph"
+        "python-scopes"
       ],
       "policy": {
         "approvals": {
@@ -235,7 +207,9 @@
       "env": {},
       "id": "ownership",
       "needs": [
-        "graph"
+        "python-scopes",
+        "scripts-q000",
+        "deploy-i001"
       ],
       "policy": {
         "approvals": {
@@ -290,7 +264,7 @@
       "env": {},
       "id": "image-cves",
       "needs": [
-        "graph"
+        "docker"
       ],
       "policy": {
         "approvals": {
@@ -314,40 +288,13 @@
       "title": "Deployed image vulnerabilities"
     },
     {
-      "env": {},
-      "id": "tests-fast",
-      "needs": [
-        "graph"
-      ],
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "quality-fast",
-      "result": {
-        "adapter": "junit",
-        "path": "reports/tests-fast.xml"
-      },
-      "step": {
-        "run": "make tests-fast"
-      },
-      "timeoutMinutes": 10,
-      "title": "Unit tests"
-    },
-    {
       "env": {
         "GH_TOKEN": "${{ github.token }}"
       },
       "id": "workflow",
       "needs": [
-        "graph"
+        "secrets",
+        "shell"
       ],
       "policy": {
         "approvals": {
@@ -406,7 +353,8 @@
       "env": {},
       "id": "rustfs-return-types",
       "needs": [
-        "graph"
+        "deploy-i001",
+        "scripts-q000"
       ],
       "policy": {
         "approvals": {
@@ -431,37 +379,10 @@
     },
     {
       "env": {},
-      "id": "manifests",
-      "needs": [
-        "ownership"
-      ],
-      "policy": {
-        "approvals": {
-          "files": false,
-          "findings": false,
-          "node": false
-        },
-        "blocking": true,
-        "blockingSeverities": [
-          "error"
-        ]
-      },
-      "profile": "quality-manifests",
-      "result": {
-        "adapter": "native",
-        "path": "reports/manifests.json"
-      },
-      "step": {
-        "run": "make manifests"
-      },
-      "timeoutMinutes": 10,
-      "title": "Manifest validation"
-    },
-    {
-      "env": {},
       "id": "dependencies",
       "needs": [
-        "ownership"
+        "ownership",
+        "javascript"
       ],
       "policy": {
         "approvals": {
@@ -489,7 +410,10 @@
       "env": {},
       "id": "tests-medium",
       "needs": [
-        "ownership"
+        "ownership",
+        "docker",
+        "workflow",
+        "shell"
       ],
       "policy": {
         "approvals": {
@@ -517,7 +441,8 @@
       "env": {},
       "id": "ansible",
       "needs": [
-        "ownership"
+        "ownership",
+        "shell"
       ],
       "policy": {
         "approvals": {

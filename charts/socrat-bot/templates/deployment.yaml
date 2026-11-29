@@ -41,6 +41,8 @@ spec:
       hostAliases:
         - ip: {{ $.Values.telegramRelay.clusterIP | quote }}
           hostnames: [api.telegram.org]
+      nodeSelector:
+        kubernetes.io/hostname: socrat-1
       affinity:
         podAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -126,6 +128,13 @@ spec:
               value: {{ $.Values.alertmanagerUrl | quote }}
             {{- end }}
             {{- if eq $component.component "bot" }}
+            {{- if $.Values.disableLegacyApi }}
+            - {name: BOT_DISABLE_LEGACY_API, value: "true"}
+            {{- end }}
+            {{- if $.Values.publicApiEnabled }}
+            - name: BOT_OIDC_SECRET
+              valueFrom: {secretKeyRef: {name: socrat-bot-oidc, key: client-secret}}
+            {{- end }}
             - name: TELEGRAM_WEBHOOK_URL
               value: {{ $.Values.telegram.webhookURL | quote }}
             - name: TELEGRAM_WEBHOOK_IP

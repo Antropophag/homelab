@@ -4,6 +4,9 @@ metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: socrat-bot
   labels:
+{{- if .Values.publicWeb }}
+    homelab.alchemmist.xyz/public-web: 'true'
+{{- end }}
     app.kubernetes.io/name: socrat-bot
     app.kubernetes.io/instance: {{ .Release.Name }}
   annotations:
@@ -25,3 +28,14 @@ spec:
                 name: socrat-bot
                 port:
                   number: {{ .Values.service.port }}
+          {{- if .Values.publicApiEnabled }}
+          {{- range $route := list (dict "path" "/" "type" "Exact") (dict "path" "/oauth/callback" "type" "Exact") (dict "path" "/admin/tokens" "type" "Prefix") (dict "path" "/api/v1" "type" "Prefix") }}
+          - path: {{ $route.path | quote }}
+            pathType: {{ $route.type }}
+            backend:
+              service:
+                name: socrat-bot
+                port:
+                  number: {{ $.Values.service.port }}
+          {{- end }}
+          {{- end }}

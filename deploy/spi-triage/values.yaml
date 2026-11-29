@@ -1,9 +1,11 @@
 ---
+publicBotApi: true
 serviceClusterIP: 10.43.194.185  # Native SPI RPC contract; preserves existing Service UID/VIP.
 # Canonical full-service cluster values. No secret values.
 tokenAccountingMode: local-qwen-v1
 durableWaitEnabled: true
 llmMinuteTokens: 30000
+llmRetryModel: v-deepseek-uc  # Approved external fallback for SPI incident context.
 s3Evidence:
   publicOrigin: https://rustfs.socrat.alchemmist.xyz
   enabled: true
@@ -31,8 +33,8 @@ legacyImagePullSecrets:
 bundleEnabled: true
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/spi-triage
-  tag: adb6a88c3ec863f4e582ecbbaeb512014e497de5
-  digest: sha256:c4053cc2360cf60668f035ec7c825b28b0013e7774ee2028beb6e4caa48ef22c
+  tag: 861bbcc6290692865d2cdb22ddc11ad93392cb52
+  digest: sha256:1209fd797364ca7370eefb377e2c8dd7e54c74f6c7ca24698c603fff4e9a8bf1
 imagePullSecrets:
   - name: spi-triage-harbor-pull
 

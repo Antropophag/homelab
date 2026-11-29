@@ -1,7 +1,10 @@
 ---
 # Not referenced by deploy/argocd/apps/n8n.yaml. That Application renders charts/n8n,
 # where ingress.enabled is false. This file remains only as the retired Fleet bundle's values.
-image: docker.io/n8nio/n8n@sha256:624a1f10f37119a73eca34c0cbd358668aebf0068d320ad5eae584f9d35aa314
+image:
+  repository: harbor.socrat.alchemmist.xyz/n8n/n8n
+  tag: 444db57644c734c8c45a4d621888540d597fdbf5
+  digest: sha256:34bb222fb111ffd12c63859cd9b7567d94264b859b1e52ce3967207a637c5755
 nodeName: socrat-1
 secretName: n8n-secrets
 persistence:
@@ -19,4 +22,19 @@ resources:
 
 ingress:
   enabled: true
+
+# n8n enterprise log-streaming events ship to otel-loki through the in-pod
+# bridge sidecar (charts/n8n/templates/otel-log-bridge.yaml). The mTLS client
+# leaf otel-app-tls-n8n is mirrored into this namespace by the
+# otel-application-credentials CronJob; the bridge reloads its SSL context on
+# rotation, so no deployment reload is wired.
+otelLogBridge:
+  enabled: true
+  secretName: otel-app-tls-n8n
+
+# Binary data (execution attachments) lives in RustFS (in-cluster S3) under a
+# dedicated writer identity provisioned offline by scripts/rustfs/n8n_objectstore.py.
+s3BinaryData:
+  enabled: true
+  secretName: n8n-s3-storage
 ...

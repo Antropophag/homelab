@@ -1,6 +1,7 @@
 """Offline source boundaries. No kube/credentials/workflow/model calls."""
 
 import copy
+import json
 import pathlib
 import subprocess
 import tempfile
@@ -137,10 +138,43 @@ def expect_spi_cutover(
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
+    pod["terminationGracePeriodSeconds"] = 1860
     (guard,) = [
         g
         for g in map(_mapping, _sequence(pod["initContainers"]))
         if g["name"] == "require-existing-spi"
+    ]
+    # #590 adds a reviewed, storage-independent bot patch in both DB modes.
+    (worker,) = [w for w in map(_mapping, _sequence(pod["containers"])) if w["name"] == "worker"]
+    env = _sequence(worker["env"])
+    index = next(
+        i for i, item in enumerate(env) if _mapping(item)["name"] == "SPI_LLM_MINUTE_TOKENS"
+    )
+    env.insert(index, {"name": "SPI_LLM_RETRY_MODEL", "value": "v-deepseek-uc"})
+    # de1e94948 selects the scoped HTTPS client in both storage modes.
+    index = next(i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED")
+    env.insert(
+        index,
+        {
+            "name": "BOT_INTERNAL_TOKEN",
+            "valueFrom": {"secretKeyRef": {"name": "spi-bot-api", "key": "token"}},
+        },
+    )
+    worker["env"] = env
+    patch = json.loads((R / "tests/fixtures/spi-retarget-bot-init.json").read_text())
+    pod["initContainers"] = [
+        {**patch, "image": worker["image"]},
+        *_sequence(pod["initContainers"]),
+    ]
+    pod["volumes"] = [*_sequence(pod["volumes"]), {"name": "bot-base", "emptyDir": {}}]
+    worker["volumeMounts"] = [
+        *_sequence(worker["volumeMounts"]),
+        {
+            "name": "bot-base",
+            "mountPath": "/app/telegram_delivery.py",
+            "subPath": "telegram_delivery.py",
+            "readOnly": True,
+        },
     ]
     if not postgres:
         return
@@ -161,7 +195,6 @@ def expect_spi_cutover(
         {"name": "pg-ca", "configMap": {"name": "pg-common-ca"}},
         *_sequence(pod["volumes"]),
     ]
-    (worker,) = [w for w in map(_mapping, _sequence(pod["containers"])) if w["name"] == "worker"]
     worker["envFrom"] = [*_sequence(worker["envFrom"]), pg_secret]
     mounts = _sequence(worker["volumeMounts"])
     # e4b09e31 keeps graph files accessible, not the SQLite DB at the PVC root.
@@ -338,6 +371,15 @@ class StatefulBoundaries(unittest.TestCase):
 
                 def historical(revision: str):
                     root = checkout(pathlib.Path(self.tmp.name), revision, *paths)
+                    if chart == "deploy/wiki-runtime/chart" and revision == CUTOVERS[chart]:
+                        # Isolate the approved mirror update including Helm's ConfigMap checksum.
+                        # Use the independent canonical source, never the actual rendered payload.
+                        source = (
+                            R / "deploy/platform/rancher/public-entry/files/observer_membership.py"
+                        )
+                        (root / chart / "files/observer_membership.py").write_bytes(
+                            source.read_bytes()
+                        )
                     return render(
                         root,
                         chart,
@@ -359,6 +401,11 @@ class StatefulBoundaries(unittest.TestCase):
                     # without injecting historical values into the current chart.
                     expected = historical(CUTOVERS[chart])
                     if chart == "charts/monori":
+                        # The ordinary web owner adds exactly one Ingress label.
+                        # Keep the historical placement and all real workloads intact.
+                        meta = _mapping(expected[("Ingress", "monori")]["metadata"])
+                        assert "labels" not in meta
+                        meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
                         cache = current.pop(("Job", "monori-sync-image-cache"))
                         annotations = _mapping(_mapping(cache["metadata"])["annotations"])
                         assert annotations["argocd.argoproj.io/hook"] == "PreSync"
@@ -406,6 +453,12 @@ class StatefulBoundaries(unittest.TestCase):
                             ("PersistentVolumeClaim", "litellm-postgres"),
                         ):
                             expected.pop(key, None)
+                    if chart == "deploy/wiki-runtime/chart":
+                        wiki = expected["Ingress", "wiki-runtime-wiki"]
+                        assert wiki["spec"]["rules"][0]["host"] == "wiki.socrat.alchemmist.xyz"
+                        wiki["metadata"].setdefault("labels", {})[
+                            "homelab.alchemmist.xyz/public-web"
+                        ] = "true"
                     compare_namespace_inputs(expected, chart, ns)
                     assert current == expected
                     after = historical(HANDOFF)
@@ -422,6 +475,12 @@ class StatefulBoundaries(unittest.TestCase):
                     {added_identity} if added_identity else set()
                 )
                 for key, old in before.items():
+                    if chart == "charts/format-quorum" and key == ("Ingress", "format-quorum"):
+                        expected_ingress = copy.deepcopy(old)
+                        labels = _mapping(expected_ingress["metadata"]).setdefault("labels", {})
+                        _mapping(labels)["homelab.alchemmist.xyz/public-web"] = "true"
+                        assert after[key] == expected_ingress
+                        continue
                     if old != after[key]:
                         if chart == "charts/format-quorum" and key[0] == "Deployment":
                             old = copy.deepcopy(old)

@@ -1,3 +1,81 @@
+## CURRENT 28Nov — multi-main queue mode LIVE (HA, second main on socrat-0)
+
+n8n now runs `N8N_EXECUTIONS_MODE=queue` with
+`N8N_MULTI_MAIN_SETUP_ENABLED=true`: two main instances pinned to socrat-5 and
+socrat-0 (required one-main-per-node pod anti-affinity + node affinity), plus
+a dedicated `n8n-worker` Deployment on socrat-1 that actually executes flows
+(concurrency 10, healthcheck on 9230, service-vpn sidecar and yandex extensions
+carried over). The frontend/leader survives either main crashing — verified
+with a live kill: the pod was replaced and the UI served 200 throughout.
+
+Redis is the shared redis-common platform, not a new instance: dedicated ACL
+user `n8n` scoped to `~n8n:* ~bull:*` keys and `&n8n:* &n8n.* &bull:*`
+channels with a BullMQ command set, TLS to redis-common-haproxy, credentials
+in the automation Secret `redis-common-n8n`, provisioned by the new
+`deploy/platform/redis-common/onboard-n8n.py` (explicit `--create-missing`,
+never rotates passwords;青春期 own rules may be re-applied if the password
+hash matches). Live-verified from the n8n pod: AUTH/PING/SET/GET on `n8n:*`,
+NOPERM on litellm keys, foreign channels and CONFIG, WRONGPASS on bad creds.
+
+Gotchas found the hard way (all fixed, live-verified):
+- The command channel is dot-separated (`n8n.commands`) and BullMQ uses the
+  `bull:` prefix; the initial `&n8n:*`-only pattern NOPERM'd the worker, and
+  `client|setname` was missing from the command list.
+- NetworkPolicy allowlists needed `app: n8n-worker` in three places:
+  redis consumer-net, postgres-platform pg-common-ingress, rustfs
+  wallpaper-workflow-s3 — each showed up as ECONNREFUSED on one VIP or 5432.
+- Required main anti-affinity + `maxSurge:1/maxUnavailable:0` deadlocks the
+  rolling update on two eligible nodes (old pod holds the node, new pod
+  Pending forever). Roll 1-at-a-time instead: `maxUnavailable:1, maxSurge:0`,
+  briefly running one main during deploys.
+- queue-worker needed its own `prepare-service-vpn` init container; without
+  it the vpn sidecar crash-looped (exit 23, `client.json` missing).
+- The node-local legacy PVC can't serve two mains: queue-mode pods use
+  emptyDirs (binary data lives in RustFS); the PVC stays for rollback.
+
+## CURRENT 27Nov — n8n binary data lives in RustFS (in-cluster S3)
+
+Execution attachments no longer grow the PVC: `N8N_DEFAULT_BINARY_DATA_MODE=s3`
+against `rustfs.rustfs.svc.cluster.local:9000` (path-style, http in-cluster),
+bucket `n8n-binary`. Provisioned offline by the new
+`scripts/rustfs/n8n_objectstore.py` following the spi-evidence-writer pattern:
+dedicated machine user `n8n` (never root/SPI identities), ownership journal,
+credentials only through mc stdin, private state in
+`~/.config/homelab/n8n-objectstore/`. Policy is GetObject+PutObject on
+`n8n-binary/*` plus ListBucket on the bucket (n8n's startup checkConnection
+issues HeadBucket; without it the pod CrashLoops with a useless SDK
+"UnknownError") — deletions stay delegated to S3 lifecycle, the writer cannot
+rm, and cross-bucket/admin operations are denied (all verified live). The
+rendered automation-namespace Secret `n8n-s3-storage` (flat accessKey/
+accessSecret keys for secretKeyRef) predates the chart rollout, so n8n never
+started without credentials. End-to-end verified from the running pod via the
+AWS SDK: HeadBucket OK, Put/Get roundtrip `rustfs-e2e`.
+
+## CURRENT 27Nov — Source Control to GitHub + log streaming to otel-loki LIVE
+
+Two enterprise features activated on the fork (license gates removed earlier):
+
+**Git sync (Source Control).** Settings → Source Control connects to the private
+`alchemmist/n8n-workflows` repo (branch `main`) over SSH. The key pair lives only
+in the n8n database; the public half is the read-write deploy key
+`n8n-deploy-key`. Initial push commit `6f7b95c0` carries all workflows, tags,
+variables and credential stubs without secret material. Public key reference:
+`~/.config/homelab/n8n/git-source-control.json` (no private key on disk).
+
+**Log streaming to otel-loki.** n8n UI Log Streaming destination (Webhook →
+`http://127.0.0.1:9123/event`, workflow started/success/failed + node
+executions + audit events) feeds the in-pod `otel-log-bridge` sidecar added in
+chart `charts/n8n` (`f27c7fe04`; probe widened `f8b76f9d8`). The stdlib-only
+bridge converts each event to one Loki entry (labels `job=n8n`,
+`source=n8n-log-streaming`, `event`, `workflow_id`) and pushes over the
+homelab otel PKI: dedicated client leaf `otel-app-tls-n8n` mirrored into the
+automation namespace by the existing `otel-application-credentials` CronJob.
+The target Secret had to be bootstrapped once manually (resourceNames-scoped
+GET 403s on a missing Secret); the mirror keeps it in sync afterwards and the
+bridge reloads its SSL context after leaf rotation, so no deployment reload is
+wired. End-to-end verified inside the cluster with real events
+(`n8n.workflow.started`, executionId 90718, workflow "Socrat Alerts").
+
 ## CURRENT: 17Nov — SSH-egress replaced by VPN-as-service
 
 The owner rejected separate SSH tunnels as the application egress architecture.
