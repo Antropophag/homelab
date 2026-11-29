@@ -7,6 +7,39 @@ from ci.quality import public_advertised_routes as checks
 
 
 @pytest.mark.parametrize(
+    "path,reply,ok",
+    [
+        ("/ping", b"pong\n200 text/plain", True),
+        ("/ping", b"pong\n200 text/html", False),
+        ("/ping", b"pong\n\n200 text/plain", False),
+        ("/api/v1/user", b"Unauthorized\n\n401 text/plain", True),
+        ("/api/v1/user", b"Unauthorized\n401 text/plain", False),
+        ("/api/v1/user", b"Unauthorized\n\n200 text/plain", False),
+        ("/api/v1/user", b"\n401 text/plain", False),
+        ("/web/embed.js", b"fixture\n200 text/javascript", True),
+        ("/web/embed.js", b"drift\n200 text/javascript", False),
+        ("/web/embed.js", b"fixture\n200 text/html", False),
+    ],
+)
+def test_remark_public_response(monkeypatch, path, reply, ok):
+    from hashlib import sha256
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(checks, "REMARK_EMBED_SHA256", sha256(b"fixture").hexdigest())
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://" + checks.REMARK + path
+        return subprocess.CompletedProcess(args, 0, reply)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks._path(checks.REMARK, "192.0.2.1", path) == "matched") is ok
+
+
+@pytest.mark.parametrize(
     "host,status,body,want",
     [
         (
@@ -63,7 +96,7 @@ def test_fresh_anonymous_fixed_peer(monkeypatch, host, status, body, want):
         return subprocess.CompletedProcess(args, 0, body + b"\n" + status.encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert checks.check(host, "192.0.2.1") == want
+    assert checks._path(host, "192.0.2.1", checks.PATHS[host]) == want
 
 
 def test_no_dns_derived_connection_or_partial_acceptance():
@@ -369,6 +402,59 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+
+
+@pytest.mark.parametrize(
+    "frame,want",
+    [
+        (b'{"enabled":true,"ssoOnly":true}\n200 application/json', "matched"),
+        (
+            b'{"enabled":true,"ssoOnly":1}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"enabled":true,"ssoOnly":false}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"enabled":false,"enabled":true,"ssoOnly":true}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"Not authenticated"}\n401 application/json',
+            "unexpected-application-response",
+        ),
+    ],
+)
+def test_monori_native_mode_and_denial_are_distinct(monkeypatch, frame, want):
+    from types import SimpleNamespace
+
+    seen = []
+
+    def run(args, **kwargs):
+        assert (
+            args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
+        )
+        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(
+            args
+        )
+        frames = {
+            "https://monori.alchemmist.xyz/api/auth/me": b'{"detail":"Not authenticated"}\n401 application/json',
+            "https://monori.alchemmist.xyz/api/auth/oidc/status": frame,
+        }
+        seen.append(args[-1])
+        return subprocess.CompletedProcess(args, 0, frames[args[-1]])
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks.check(checks.MONORI, "192.0.2.1") == want
+    assert seen == [
+        "https://monori.alchemmist.xyz/api/auth/me",
+        "https://monori.alchemmist.xyz/api/auth/oidc/status",
+    ]
 
 
 def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
