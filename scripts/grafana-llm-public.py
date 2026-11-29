@@ -146,7 +146,10 @@ def main() -> None:
                 code in [200, 201],
                 "Public share create failed; no fallback to anonymous Viewer",
             )
-            need(after.get("uid") == UID, "Public share create echoed another dashboard")
+            need(
+                after.get("dashboardUid") == UID,
+                "Public share create echoed another dashboard",
+            )
             code, verify = api("GET", endpoint)
             need(
                 code == 200 and all(verify.get(k) == v for k, v in desired.items()),
