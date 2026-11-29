@@ -18,6 +18,8 @@ from ci.quality import openhands_public_auth
 from ci.quality.public_dns_snapshot import observe, questions
 from ci.quality.public_web import CATALOG
 
+REMARK = "remark42.alchemmist.xyz"
+REMARK_EMBED_SHA256 = "dfe16bead0dfeff7b2cefb0a0ba874c2a51b995737aec0abd2eac4e844934581"
 BLOG = "www.alchemmist.xyz"
 VENICE = "venice.socrat.alchemmist.xyz"
 MONORI = "monori.alchemmist.xyz"
@@ -32,15 +34,19 @@ PATHS = {
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
+    REMARK: "/api/v1/user",
     MONORI: "/api/auth/me",
     WIKI: "/api/auth/me",
     ARGO: "/api/v1/applications",
     HARBOR: "/v2/",
 }
+MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
     UMAMI: ("/api/heartbeat", "/script.js"),
+    MONORI: (MONORI_MODE,),
     ARGO: ("/api/version",),
     HARBOR: ("/v2", "/api/v2.0/ping"),
+    REMARK: ("/ping", "/web/embed.js"),
 }
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
@@ -115,6 +121,20 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host == REMARK:
+        if (path, code, mime, body) in (
+            ("/ping", b"200", b"text/plain", b"pong"),
+            ("/api/v1/user", b"401", b"text/plain", b"Unauthorized\n"),
+        ):
+            return "matched"
+        if (
+            path == "/web/embed.js"
+            and code == b"200"
+            and mime == b"text/javascript"
+            and hashlib.sha256(body).hexdigest() == REMARK_EMBED_SHA256
+        ):
+            return "matched"
+        return "unexpected-application-response"
     if (
         host == BLOG
         and code == b"200"
@@ -185,7 +205,21 @@ def _path(host, ip, path):
                 and data["errors"][0].get("code") == "UNAUTHORIZED"
             ):
                 return "matched"
-            if host in DENIALS and code == b"401" and data == {"detail": DENIALS[host]}:
+            if (
+                host == MONORI
+                and path == MONORI_MODE
+                and code == b"200"
+                and isinstance(data, dict)
+                and set(data) == {"enabled", "ssoOnly"}
+                and all(v is True for v in data.values())
+            ):
+                return "matched"
+            if (
+                host in DENIALS
+                and path == PATHS[host]
+                and code == b"401"
+                and data == {"detail": DENIALS[host]}
+            ):
                 return "matched"
             if (
                 host == WIKI
