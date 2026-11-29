@@ -148,8 +148,12 @@ def _pem(item: x509.Certificate | x509.CertificateSigningRequest) -> str:
 
 @pytest.fixture
 def issued() -> Issue:
-    """Build the wiki fixture self-signed out of fresh ephemeral keys."""
-    ns, pin, host, sans = audit.OWNERS["wiki"]
+    return _issue("wiki")
+
+
+def _issue(owner: str) -> Issue:
+    """Build the selected single-name fixture from fresh ephemeral keys."""
+    ns, pin, host, sans = audit.OWNERS[owner]
     now = datetime.now(UTC).replace(microsecond=0)
     start = now - timedelta(hours=1)
     end = now + timedelta(hours=1)
@@ -188,7 +192,9 @@ def issued() -> Issue:
         "spec": {"dnsNames": [host], "secretName": pin, "issuerRef": audit.ISSUER},
         "status": {
             "revision": 1,
-            "conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}],
+            "conditions": [
+                {"type": "Ready", "status": "True", "observedGeneration": 1}
+            ],
             "notBefore": start.isoformat(),
             "notAfter": end.isoformat(),
         },
@@ -228,7 +234,13 @@ def issued() -> Issue:
 
 
 def test_current_issued_leaf(issued: Issue) -> None:
-    cat, c, r, t, pin = issued.catalog, issued.cert, issued.request, issued.now, issued.fingerprint
+    cat, c, r, t, pin = (
+        issued.catalog,
+        issued.cert,
+        issued.request,
+        issued.now,
+        issued.fingerprint,
+    )
     assert audit.evidence("wiki", cat, [c], [r], t) == (
         "cert-uid",
         "c1",
@@ -236,6 +248,22 @@ def test_current_issued_leaf(issued: Issue) -> None:
         "r1",
         pin,
     )
+
+
+def test_monori_matches_only_its_pinned_single_name_issuance() -> None:
+    i = _issue("monori")
+    assert audit.OWNERS["monori"] == (
+        "monori",
+        "monori-tls",
+        "monori.alchemmist.xyz",
+        frozenset({"monori.alchemmist.xyz"}),
+    )
+    anchor = audit.issuance_anchor("monori", i.catalog, [i.cert], [i.request], i.now)
+    assert anchor.sha256 == i.fingerprint
+    assert anchor.source == ("monori", "monori-tls")
+    other = _issue("wiki")
+    with pytest.raises(NoEvidenceError):
+        audit.issuance_anchor("monori", i.catalog, [i.cert], [other.request], i.now)
 
 
 def _one(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
@@ -253,12 +281,16 @@ def _fault_alias(issue: Issue) -> tuple[list[Certificate], list[CertificateReque
     return _one(issue)
 
 
-def _fault_no_revision(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
+def _fault_no_revision(
+    issue: Issue,
+) -> tuple[list[Certificate], list[CertificateRequest]]:
     issue.cert["status"].pop("revision")
     return _one(issue)
 
 
-def _fault_generation(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
+def _fault_generation(
+    issue: Issue,
+) -> tuple[list[Certificate], list[CertificateRequest]]:
     issue.cert["metadata"]["generation"] += 1
     return _one(issue)
 
@@ -278,7 +310,9 @@ def _fault_denied(issue: Issue) -> tuple[list[Certificate], list[CertificateRequ
     return _one(issue)
 
 
-def _fault_duplicate(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
+def _fault_duplicate(
+    issue: Issue,
+) -> tuple[list[Certificate], list[CertificateRequest]]:
     return [issue.cert], [issue.request, deepcopy(issue.request)]
 
 
@@ -297,12 +331,18 @@ def _fault_expired(issue: Issue) -> tuple[list[Certificate], list[CertificateReq
     return _one(issue)
 
 
-def _fault_wrong_revision(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
-    issue.request["metadata"]["annotations"]["cert-manager.io/certificate-revision"] = "2"
+def _fault_wrong_revision(
+    issue: Issue,
+) -> tuple[list[Certificate], list[CertificateRequest]]:
+    issue.request["metadata"]["annotations"]["cert-manager.io/certificate-revision"] = (
+        "2"
+    )
     return _one(issue)
 
 
-def _fault_empty_version(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
+def _fault_empty_version(
+    issue: Issue,
+) -> tuple[list[Certificate], list[CertificateRequest]]:
     issue.request["metadata"]["resourceVersion"] = ""
     return _one(issue)
 
@@ -390,9 +430,9 @@ def test_private_issuer_must_be_pinned_independently_of_objects(issued: Issue) -
     issued.cert["spec"]["issuerRef"] = local.copy()
     issued.request["spec"]["issuerRef"] = local.copy()
     correct = AnchorScope(ref, names, local)
-    assert validated_anchor(correct, [issued.cert], [issued.request], issued.now).sha256 == (
-        issued.fingerprint
-    )
+    assert validated_anchor(
+        correct, [issued.cert], [issued.request], issued.now
+    ).sha256 == (issued.fingerprint)
     for wrong in (
         audit.ISSUER,
         {**local, "group": "other.invalid"},
@@ -401,7 +441,10 @@ def test_private_issuer_must_be_pinned_independently_of_objects(issued: Issue) -
     ):
         with pytest.raises(NoEvidenceError):
             validated_anchor(
-                AnchorScope(ref, names, wrong), [issued.cert], [issued.request], issued.now
+                AnchorScope(ref, names, wrong),
+                [issued.cert],
+                [issued.request],
+                issued.now,
             )
     del issued.request["status"]["certificate"]
     with pytest.raises(NoEvidenceError, match=r"^incomplete-public-material$") as exc:
