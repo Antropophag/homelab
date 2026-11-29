@@ -68,6 +68,8 @@ def probeless(kind: str, name: str) -> dict[str, object]:
             }
         ]
     }
+    if kind in {"Job", "CronJob"}:
+        pod["restartPolicy"] = "Never"
     if kind == "Job":
         doc["spec"] = {"template": {"metadata": {}, "spec": pod}}
     elif kind == "CronJob":
