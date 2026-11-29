@@ -174,15 +174,15 @@ def _verify_nature_responses(
                 message = "Random Nature response failed verification"
                 raise RuntimeError(message)
         urls["NATURE_RANDOM_" + variant.upper()] = url
-    scene_url = BASE + "/-/quiet-mono/v1/nature/scene.css"
+    scene_url = BASE + "/authwall/scene.css"
     with urllib.request.urlopen(scene_url, timeout=60) as response:
         if (
-            hashlib.sha256(response.read()).hexdigest()
-            not in _nature_photo_hashes(theme, assets, "sceneCss")
+            response.headers.get_content_type() != "text/css"
             or response.headers.get("Cache-Control") != "no-store"
+            or b"body::before" not in response.read()
         ):
-            message = "Random scene CSS verification failed"
-            raise RuntimeError(message)
+            msg = "Wallpaper service scene CSS verification failed"
+            raise RuntimeError(msg)
     urls["NATURE_SCENE"] = scene_url
 
 
@@ -377,7 +377,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("theme", type=Path)
-    parser.add_argument("--action", choices=["prepare", "apply", "rollback"], default="prepare")
+    parser.add_argument(
+        "--action",
+        choices=["preflight", "prepare", "apply", "rollback"],
+        default="prepare",
+    )
     parser.add_argument("--backup", type=Path)
     parser.add_argument(
         "--public-edge", help="Process-local resolution only; TLS/SNI stays verified"
@@ -398,6 +402,8 @@ def main() -> None:
     ):
         message = "Theme requires reviewed Authentik 2026.8.6; refusing version drift"
         raise RuntimeError(message)
+    if args.action == "preflight":
+        return
     journal_path = args.root / "quiet-mono-brand-journal.json"
     if args.action == "rollback":
         if not args.backup:

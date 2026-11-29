@@ -82,6 +82,14 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: traefik
+{{- if .Values.allowPublicEntryPeer }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry
+          podSelector:
+            matchLabels:
+              homelab.alchemmist.xyz/public-entry-controller: 'true'
+{{- end }}
       ports:
         - {protocol: TCP, port: 8080}
   egress:
@@ -95,7 +103,8 @@ spec:
               app.kubernetes.io/instance: authentik
               app.kubernetes.io/component: server
       ports:
-        - {protocol: TCP, port: 80}
+        # Authentik Service HTTP is 80; its selected server endpoints listen on 9000.
+        - {protocol: TCP, port: 9000}
     - to:
         - namespaceSelector:
             matchLabels:

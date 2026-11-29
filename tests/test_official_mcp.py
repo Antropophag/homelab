@@ -83,7 +83,7 @@ def test_all_current_applications_are_audited_with_reason() -> None:
 
 
 def test_official_launchers_pin_read_only_and_do_not_override_tool_allowlist(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pin read-only launcher args and reject an unknown server name."""
     m = module("run-official-mcp")
@@ -101,7 +101,7 @@ def test_official_launchers_pin_read_only_and_do_not_override_tool_allowlist(
         m.command("unknown")
 
 
-def test_secret_reader_rejects_symlink_and_unsafe_mode(tmp_path) -> None:
+def test_secret_reader_rejects_symlink_and_unsafe_mode(tmp_path: Path) -> None:
     """Accept only a mode 0600 regular file and reject links or multiline text."""
     m = module("mcp-credential")
     p = tmp_path / "key"
@@ -141,9 +141,37 @@ def test_package_lock_and_release_checksums_are_pinned() -> None:
 
 def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:
     """Keep the native n8n UI and an exact machine MCP path on the same service."""
-    docs = list(yaml.safe_load_all((ROOT / "charts/n8n/templates/access.yaml").read_text()))
-    assert len(docs) == 1
-    machine = docs[0]
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
+    helm = app["source"]["helm"]
+    cmd = [
+        "helm",
+        "template",
+        helm["releaseName"],
+        str(ROOT / app["source"]["path"]),
+        "-n",
+        app["destination"]["namespace"],
+    ]
+    baseline = list(yaml.safe_load_all(subprocess.check_output(cmd, text=True)))
+    assert all(
+        "homelab.alchemmist.xyz/public-web" not in doc["metadata"].get("labels", {})
+        for doc in baseline
+        if doc and doc["kind"] == "Ingress"
+    )
+    for param in helm["parameters"]:
+        cmd.extend(["--set", f"{param['name']}={param['value']}"])
+    docs = list(yaml.safe_load_all(subprocess.check_output(cmd, text=True)))
+    ingresses = {d["metadata"]["name"]: d for d in docs if d and d["kind"] == "Ingress"}
+    assert set(ingresses) == {"n8n", "n8n-machine-endpoints"}
+    for ingress in ingresses.values():
+        assert ingress["metadata"].pop("labels") == {"homelab.alchemmist.xyz/public-web": "true"}
+    assert docs == baseline
+    disabled = yaml.safe_load_all(
+        subprocess.check_output([*cmd, "--set", "ingress.enabled=false"], text=True)
+    )
+    remaining = [doc for doc in disabled if doc and doc["kind"] == "Ingress"]
+    assert [doc["metadata"]["name"] for doc in remaining] == ["n8n-machine-endpoints"]
+    assert "homelab.alchemmist.xyz/public-web" not in remaining[0]["metadata"].get("labels", {})
+    machine = ingresses["n8n-machine-endpoints"]
     assert machine["metadata"]["name"] == "n8n-machine-endpoints"
     assert machine["metadata"]["namespace"] == "automation"
     # 57767f73 deliberately retired the external IdP proxy: UI is native n8n,

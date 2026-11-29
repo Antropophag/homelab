@@ -1,15 +1,16 @@
 ---
+publicWeb: false
 replicaCount: 1
 telegramRelay:
-  routeBot: false
-  enabled: false
+  routeBot: true
+  enabled: true
   clusterIP: 10.43.0.213
 telegramPathProbes:
   enabled: false
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/socrat-bot
-  tag: 554df3ff604f153efff79553824ebf24a82aa026
-  digest: sha256:6a62e7a70f8e10b55ab35025f50af58acea28a94739e8644066f21c42afcd309
+  tag: 36eef312e59c9369d26b85dabbfb9967b08168e9
+  digest: sha256:36ad48f88770f08128b4fa331e7b1dafb870570c7e6659f53378fe18106f3660
   pullPolicy: IfNotPresent
 imagePullSecrets:
   - socrat-bot-harbor-pull

@@ -25,9 +25,8 @@ DESTINATIONS = {
     "open-webui": "llm",
     "lms": "lms",
     "wishlist": "wishlist",
+    "n8n": "automation",
 }
-SHA_ANNOTATION = "homelab.alchemmist.xyz/client-certificate-sha256"
-HTTP2_SETTINGS_ERROR = "Native authenticated HTTP2 SETTINGS were not received"
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
 
 
@@ -44,7 +43,8 @@ def validate_destination(entry):
         or entry["namespace"] != DESTINATIONS[app]
         or entry["secret"] != "otel-app-tls-" + app
     ):
-        raise ValueError("Unexpected application leaf destination")
+        msg = "Unexpected application leaf destination"
+        raise ValueError(msg)
     approved = {
         "harbor": {"harbor-core", "harbor-jobservice", "harbor-registry"},
         "litellm": {"litellm"},
@@ -52,9 +52,11 @@ def validate_destination(entry):
         "open-webui": {"open-webui"},
         "lms": {"lms"},
         "wishlist": {"wishlist"},
+        "n8n": {"n8n"},
     }
     if not set(entry.get("reloadDeployments", [])) <= approved[app]:
-        raise ValueError("Unexpected application reload target")
+        msg = "Unexpected application reload target"
+        raise ValueError(msg)
 
 
 def run():
@@ -128,12 +130,12 @@ def run():
                     while len(header) < 9:
                         chunk = secure.recv(9 - len(header))
                         if not chunk:
-                            raise ValueError(
-                                "Native authenticated HTTP2 handshake did not complete"
-                            )
+                            msg = "Native authenticated HTTP2 handshake did not complete"
+                            raise ValueError(msg)
                         header += chunk
                     if header[3] != 4:
-                        raise ValueError(HTTP2_SETTINGS_ERROR)
+                        msg = "Native authenticated HTTP2 SETTINGS were not received"
+                        raise ValueError(msg)
         verified.append(app)
         certificate_hash = hashlib.sha256(base64.b64decode(data["tls.crt"])).hexdigest()
         OBSERVED_PHASE["stage"] = "mirror-named-client-leaf"
@@ -149,7 +151,11 @@ def run():
                 entry["secret"],
                 {
                     "data": data,
-                    "metadata": {"annotations": {SHA_ANNOTATION: certificate_hash}},
+                    "metadata": {
+                        "annotations": {
+                            "homelab.alchemmist.xyz/client-certificate-sha256": certificate_hash
+                        }
+                    },
                 },
             )
             updated.append(app)
@@ -159,7 +165,7 @@ def run():
             template = cast("dict[str, object]", spec["template"])
             metadata = cast("dict[str, object]", template.get("metadata", {}))
             annotations = cast("dict[str, object]", metadata.get("annotations", {}))
-            annotation = annotations.get(SHA_ANNOTATION)
+            annotation = annotations.get("homelab.alchemmist.xyz/client-certificate-sha256")
             if annotation != certificate_hash:
                 api(
                     entry["namespace"],
@@ -170,7 +176,7 @@ def run():
                             "template": {
                                 "metadata": {
                                     "annotations": {
-                                        SHA_ANNOTATION: certificate_hash,
+                                        "homelab.alchemmist.xyz/client-certificate-sha256": certificate_hash
                                     }
                                 }
                             }

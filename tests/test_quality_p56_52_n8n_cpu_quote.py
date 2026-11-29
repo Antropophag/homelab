@@ -14,9 +14,7 @@ BARE_CPU_LIMIT = "    cpu: 1"
 STRING_TAG = "tag:yaml.org,2002:str"
 INTEGER_TAG = "tag:yaml.org,2002:int"
 BOOLEAN_TAG = "tag:yaml.org,2002:bool"
-IMAGE = (
-    "docker.io/n8nio/n8n@sha256:624a1f10f37119a73eca34c0cbd358668aebf0068d320ad5eae584f9d35aa314"
-)
+IMAGE = "harbor.socrat.alchemmist.xyz/n8n/n8n@sha256:34bb222fb111ffd12c63859cd9b7567d94264b859b1e52ce3967207a637c5755"
 NO_SHARED_ALIASES = 0
 type LoaderType = type[yaml.SafeLoader | yaml.Loader]
 
@@ -126,7 +124,9 @@ def test_retired_n8n_cpu_limit_stays_a_double_quoted_string() -> None:
         assert (bare_cpu.tag, bare_cpu.value) == (INTEGER_TAG, "1")
 
     document = _first_document(text, yaml.SafeLoader)
-    assert _scalar(document, "image").value == IMAGE
+    fork_image = _child(document, "image")
+    assert _scalar(fork_image, "repository").value == IMAGE.split("@")[0]
+    assert _scalar(fork_image, "digest").value == IMAGE.split("@")[1]
     assert _scalar(document, "nodeName").value == "socrat-1"
     assert _scalar(document, "host").value == "n8n.socrat.alchemmist.xyz"
     assert _scalar(document, "webhookUrl").value == "https://n8n.socrat.alchemmist.xyz/"

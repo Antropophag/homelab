@@ -83,3 +83,64 @@ class UnifiedOrigin(unittest.TestCase):
         assert (
             "https://spi-evidence.socrat.alchemmist.xyz/outpost.goauthentik.io/auth/nginx" in text
         )
+
+
+def test_optional_public_entry_peer_changes_only_reader_ingress() -> None:
+    """The transport peer must not gain direct S3 or console access."""
+    import yaml
+
+    helm = [
+        "helm",
+        "template",
+        "rustfs",
+        str(ROOT / "charts/rustfs"),
+        "-f",
+        str(ROOT / "charts/rustfs/values-foundation-live.yaml"),
+        "--set",
+        "browserRoutes.unifiedOrigin=true",
+    ]
+
+    def render(*args: str) -> list[dict]:
+        return list(yaml.safe_load_all(subprocess.check_output([*helm, *args], text=True)))
+
+    default = render()
+    enabled = render("--set", "browserRoutes.allowPublicEntryReaderPeer=true")
+    (policy,) = [
+        d
+        for d in enabled
+        if d and d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "rustfs-public-reader"
+    ]
+    assert policy["metadata"]["namespace"] == "identity"
+    (rule,) = policy["spec"]["ingress"]
+    assert rule["ports"] == [{"protocol": "TCP", "port": 8080}]
+    peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "public-entry"}},
+        "podSelector": {"matchLabels": {"homelab.alchemmist.xyz/public-entry-controller": "true"}},
+    }
+    assert rule["from"].count(peer) == 1, "expected exactly one scoped common controller peer"
+    rule["from"].remove(peer)
+    assert enabled == default
+    result = subprocess.run(
+        [*helm, "--set-string", "browserRoutes.allowPublicEntryReaderPeer=false"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode and "allowPublicEntryReaderPeer" in result.stderr
+
+
+def test_reader_schema_rejects_misspelled_browser_switch() -> None:
+    result = subprocess.run(
+        [
+            "helm",
+            "template",
+            "rustfs",
+            str(ROOT / "charts/rustfs"),
+            "--set",
+            "browserRoutes.unifiedOrigins=true",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode and "unifiedOrigins" in result.stderr

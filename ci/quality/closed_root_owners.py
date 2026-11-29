@@ -1,0 +1,492 @@
+"""Compile narrowly reviewed root HTTP admissions from the owner's complete Argo render."""
+
+import argparse
+import hashlib
+import json
+import subprocess
+from typing import Final
+
+import yaml
+
+from ci.quality.closed_argocd_backend import eligible as argo_eligible
+from ci.quality.closed_root_backend import Obj, entries, plain, view
+from ci.quality.closed_status_owner import render_status
+from ci.quality.public_web import CATALOG as _PUBLIC_WEB_CATALOG
+from ci.quality.public_web import ROOT
+
+APP: Final = "format-quorum"
+Docs = list[Obj]
+CATALOG: Final = _PUBLIC_WEB_CATALOG
+HOST = "fq.alchemmist.xyz"
+PIN = "format-quorum-tls"
+OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
+# Reviewed document counts per owner render; a drift changes the admission set.
+FORMAT_QUORUM_DOCUMENT_COUNT = 6
+VENICE_DOCUMENT_COUNT = 8
+
+
+# Namespace, resource name, approved host, pin, Service port, upstream port,
+# target Pod selector. This table is reviewed; a new label cannot add entries.
+ROOTS = {
+    "blog": (
+        "blog",
+        "blog",
+        "www.alchemmist.xyz",
+        "blog-tls",
+        80,
+        8080,
+        {"app.kubernetes.io/name": "blog", "app.kubernetes.io/instance": "blog"},
+    ),
+    **{
+        app: (
+            app,
+            app,
+            app + ".alchemmist.xyz",
+            app + "-tls",
+            80,
+            "http" if app == "wishlist" else 8000,
+            {"app.kubernetes.io/name": app, "app.kubernetes.io/instance": app},
+        )
+        for app in ("lms", "wishlist")
+    },
+    "pr-agent": (
+        "pr-agent",
+        "pr-agent",
+        "pr-agent.socrat.alchemmist.xyz",
+        "pr-agent-tls",
+        80,
+        "http",
+        {"app": "pr-agent"},
+    ),
+    "venice-api": (
+        "venice-api",
+        "venice-api",
+        "venice.socrat.alchemmist.xyz",
+        "venice-api-tls",
+        8080,
+        8080,
+        {"app": "venice-browser-candidate"},
+    ),
+    "remark42": (
+        "remark42",
+        "remark42",
+        "remark42.alchemmist.xyz",
+        "remark42-tls",
+        80,
+        "http",
+        {"app": "remark42"},
+    ),
+    "umami": ("umami", "umami", "umami.alchemmist.xyz", "umami-tls", 80, "http", {"app": "umami"}),
+    "img-proxy": (
+        "img-proxy",
+        "img-proxy",
+        "img.alchemmist.xyz",
+        "img-proxy-tls",
+        80,
+        8080,
+        {"app.kubernetes.io/name": "img-proxy", "app.kubernetes.io/instance": "img-proxy"},
+    ),
+    APP: (
+        APP,
+        APP,
+        HOST,
+        PIN,
+        80,
+        3000,
+        {"app.kubernetes.io/name": APP, "app.kubernetes.io/instance": APP},
+    ),
+    "wiki-runtime": (
+        "wiki",
+        "wiki-runtime-wiki",
+        "wiki.socrat.alchemmist.xyz",
+        "wiki-tls",
+        8080,
+        "http",
+        {"app.kubernetes.io/name": "hugo-docs-wiki", "app.kubernetes.io/instance": "wiki-runtime"},
+    ),
+    "monori": (
+        "monori",
+        "monori",
+        "monori.alchemmist.xyz",
+        "monori-tls",
+        80,
+        "http",
+        {"app": "monori"},
+    ),
+}
+
+
+def eligible(
+    items: Docs,
+    catalog: Obj,
+    *,
+    owner: str = APP,
+) -> bool:
+    """Only translate the complete reviewed root matcher and exact upstream contract."""
+    ns, name, host, pin, svc_port, target_port, selector = ROOTS[owner]
+    wiki = owner == "wiki-runtime"
+    if view(view(catalog["hosts"]).get(ns, {})).get(host) != {
+        "dns": "managed",
+        "tlsSourceName": pin,
+    }:
+        return False
+    if owner in {"img-proxy", "remark42"}:
+        # One two-container Pod; review the nginx privacy config and VPN sidecar
+        # together. No additional workload may share this egress selector.
+        expected = {
+            (
+                "Deployment",
+                name,
+            ): "bb0ef4b596a4f0bb90a0fc72a7b87133ae738dababe15b620c653b516ef8e289",
+            (
+                "ConfigMap",
+                name + "-nginx",
+            ): "28c2a1c488724fe2cf5c512099c2f1685e0df6d7f5895407272553cc7cfb03fe",
+            (
+                "ConfigMap",
+                name + "-service-vpn",
+            ): "c679e1c46e48fb0cd201e54e8f73ad46ebb1ca6c9fd5dfc9626d12d9e8877b33",
+        }
+        extras = {("ServiceAccount", name)}
+        if owner == "remark42":
+            # The reviewed Deployment binds the named http port to remark42,
+            # not to its service-vpn sidecar. Do not inspect credential data.
+            expected = {
+                (
+                    "Deployment",
+                    name,
+                ): "66a16c5179a637242696d942f7194cf6b2fd0341953b1364357a6693c0146ce6",
+                (
+                    "ConfigMap",
+                    name + "-service-vpn",
+                ): "a0e3137c4dd6ce5da7941a42ae00f47450b7df3d824a2480905ce242472e6d48",
+            }
+            extras = {("Secret", name + "-env"), ("PersistentVolumeClaim", name + "-data")}
+        keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
+        # The reviewed document count is an exact admission-set guard.
+        if len(keys) != FORMAT_QUORUM_DOCUMENT_COUNT or set(keys) != set(expected) | extras | {
+            ("Ingress", name),
+            ("Service", name),
+        }:
+            return False
+        for key, d in zip(keys, items, strict=True):
+            if (
+                key in expected
+                and hashlib.sha256(
+                    json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest()
+                != expected[key]
+            ):
+                return False
+    if owner == "venice-api":
+        # Only bridge HTTP, never browser control or egress. A switch back to
+        # the legacy Deployment needs a separate review rather than a fallback.
+        candidate = "venice-browser-candidate"
+        reviewed = {
+            (
+                "Deployment",
+                candidate,
+            ): "4430a4c9ff1d1c7d34c0a98c9b643f6b65d279536058a6a48232203b0b7463d5",
+            (
+                "Deployment",
+                name,
+            ): "a5368ef5565848ea7879f09381b4908f24984e80d6e5c78139fdafb256409336",
+            (
+                "NetworkPolicy",
+                candidate,
+            ): "3cc89643dcaa890398f1cbd1c4ad5a210a22c0a433d03040b5027f91ed5dbec4",
+        }
+        keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
+        # The reviewed document count is an exact admission-set guard.
+        if len(keys) != VENICE_DOCUMENT_COUNT or set(keys) != set(reviewed) | {
+            ("Ingress", name),
+            ("Service", name),
+            ("ServiceAccount", name),
+            ("StorageClass", "venice-browser-retain"),
+            ("PersistentVolumeClaim", "venice-browser-profile"),
+        }:
+            return False
+        for key, d in zip(keys, items, strict=True):
+            if (
+                key in reviewed
+                and hashlib.sha256(
+                    json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
+                ).hexdigest()
+                != reviewed[key]
+            ):
+                return False
+    if owner == "pr-agent":
+        # Only the reviewed GitHub application server; the separate redelivery job
+        # must never acquire the label selected by the closed egress policy.
+        redelivery = name + "-webhook-redelivery"
+        if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != sorted(
+            [
+                ("Ingress", name),
+                ("Service", name),
+                ("Deployment", name),
+                ("CronJob", redelivery),
+                ("ConfigMap", redelivery),
+            ]
+        ):
+            return False
+        job = view(
+            view(
+                view(view(next(d for d in items if d["kind"] == "CronJob")["spec"])["jobTemplate"])[
+                    "spec"
+                ]
+            )["template"]
+        )
+        if selector.items() <= view(view(job.get("metadata", {})).get("labels", {})).items():
+            return False
+    if owner == "umami" and sorted(
+        (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
+    ) != [
+        ("Deployment", name),
+        ("Ingress", name),
+        ("Service", name),
+    ]:
+        return False
+    if owner == "blog" and sorted(
+        (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
+    ) != [
+        ("Deployment", name),
+        ("Ingress", name),
+        ("Service", name),
+        ("ServiceAccount", name),
+    ]:
+        return False
+    owners = [d for d in items if d["kind"] == "Ingress"]
+    services = [
+        d for d in items if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == name
+    ]
+    if (
+        len(owners) != 1
+        or len(services) != 1
+        or any(
+            d["kind"] in {"IngressRoute", "HTTPRoute", "IngressRouteTCP", "TLSRoute"} for d in items
+        )
+    ):
+        return False
+    ing, svc = owners[0], services[0]
+    if any(
+        plain(view(d["metadata"])["name"]) != name
+        or view(d["metadata"]).get("namespace", ns if wiki else None) != ns
+        for d in (ing, svc)
+    ):
+        return False
+    if (
+        (target_port == "http" and owner != "remark42") or owner in {"lms", "blog"}
+    ) and not _named_runtime(items, ns, name, selector, host, wiki=wiki):
+        return False
+    port = {"name": "http"} if wiki else {"number": svc_port}
+    # Validate the complete owner Ingress. Only www is emitted by the closed chart.
+    source_hosts = ["alchemmist.xyz", host] if owner == "blog" else [host]
+    return (
+        ing["apiVersion"] == "networking.k8s.io/v1"
+        and svc["apiVersion"] == "v1"
+        and view(view(ing["metadata"]).get("labels", {})).get("homelab.alchemmist.xyz/public-web")
+        == "true"
+        and view(ing["metadata"]).get("annotations")
+        == {"cert-manager.io/cluster-issuer": "letsencrypt-http01"}
+        and ing["spec"]
+        == {
+            "ingressClassName": "traefik",
+            "tls": [{"hosts": source_hosts, "secretName": pin}],
+            "rules": [
+                {
+                    "host": source_host,
+                    "http": {
+                        "paths": [
+                            {
+                                "path": "/",
+                                "pathType": "Prefix",
+                                "backend": {"service": {"name": name, "port": port}},
+                            }
+                        ]
+                    },
+                }
+                for source_host in source_hosts
+            ],
+        }
+        and not view(svc["metadata"]).get("annotations")
+        and svc["spec"]
+        == {
+            "selector": selector,
+            "ports": [
+                {
+                    "name": "http",
+                    "port": svc_port,
+                    "targetPort": target_port,
+                },
+                *(
+                    [{"name": "metrics", "port": 8001, "targetPort": "metrics"}]
+                    if owner == "wishlist"
+                    else []
+                ),
+            ],
+        }
+    )
+
+
+def _named_runtime(
+    items: Docs,
+    ns: str,
+    name: str,
+    selector: dict[str, str],
+    host: str,
+    *,
+    wiki: bool,
+) -> bool:
+    workloads = [
+        d
+        for d in items
+        if d["kind"] in {"Deployment", "DaemonSet", "StatefulSet", "Job", "ReplicaSet"}
+        and view(d["metadata"]).get("namespace", ns) == ns
+        and all(
+            view(view(view(view(d["spec"])["template"]).get("metadata", {})).get("labels", {})).get(
+                k
+            )
+            == v
+            for k, v in selector.items()
+        )
+    ]
+    if (
+        len(workloads) != 1
+        or workloads[0]["kind"] != "Deployment"
+        or plain(view(workloads[0]["metadata"])["name"]) != name
+    ):
+        return False
+    template = view(view(workloads[0]["spec"])["template"])
+    pod = view(template["spec"])
+    containers = [view(c) for c in entries(pod["containers"])]
+    if (
+        view(template["metadata"])["labels"] != selector
+        or pod.get("hostNetwork")
+        or len(containers) != 1
+    ):
+        return False
+    c = containers[0]
+    if ns == "blog":
+        return c["name"] == name and c.get("ports") == [{"containerPort": 8080}]
+    if ns == "pr-agent":
+        return (
+            c["name"] == name
+            and c.get("ports") == [{"name": "http", "containerPort": 3000}]
+            and hashlib.sha256(
+                json.dumps(workloads[0], sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            == "a4d93a2ba445dce0a0402aba546ccde5728fa98c12c484654cc64da37c7d3ed4"
+        )
+    if ns == "umami":
+        return (
+            c["name"] == name
+            and c.get("ports") == [{"name": "http", "containerPort": 3000}]
+            and not c.get("args")
+            and not c.get("command")
+        )
+    if ns == "wishlist":
+        return c["name"] == ns and c.get("ports") == [
+            {"name": "http", "containerPort": 8000},
+            {"name": "metrics", "containerPort": 8001},
+        ]
+    if ns == "lms":
+        return c["name"] == ns and c.get("ports") == [{"containerPort": 8000}]
+    if not wiki:
+        return c["name"] == "front" and c.get("ports") == [{"name": "http", "containerPort": 8000}]
+    return (
+        c["name"] == "wiki"
+        and c.get("ports") == [{"name": "http", "containerPort": 8080}]
+        and [view(v) for v in entries(c["env"]) if view(v)["name"] == "WIKI_PUBLIC"]
+        == [{"name": "WIKI_PUBLIC", "value": "true"}]
+        and [view(v) for v in entries(c["env"]) if view(v)["name"] == "PUBLIC_ORIGIN"]
+        == [{"name": "PUBLIC_ORIGIN", "value": "https://" + host}]
+    )
+
+
+def owner_render(*, owner: str = APP) -> Docs:
+    """Helm-render one reviewed owner release with its exact parameter matrix."""
+    ns = ROOTS[owner][0]
+    release = owner
+    path, file = (
+        ("deploy/wiki-runtime/chart", "../values.yaml")
+        if owner == "wiki-runtime"
+        else (f"charts/{owner}", f"../../deploy/{owner}/values.yaml")
+    )
+    spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{release}.yaml").read_text())["spec"]
+    src = view(spec["source"])
+    files = [file, "alert-graphs.values.yaml"] if owner == "lms" else [file]
+    if owner in {"img-proxy", "umami", "remark42", "pr-agent"}:
+        files = []
+    params = [view(p) for p in entries(view(src.get("helm", {})).get("parameters", []))]
+    reviewed_params: list[list[dict[str, str]]] = [[]]
+    if owner == "pr-agent":
+        reviewed_params.append([{"name": "publicWebHost", "value": ROOTS[owner][2]}])
+    if owner in {"lms", "wishlist", "img-proxy", "umami", "remark42", "venice-api"}:
+        reviewed_params.extend([[{"name": "publicWeb", "value": v}] for v in ("true", "false")])
+    if (
+        params not in reviewed_params
+        or "sources" in spec
+        or src
+        != {
+            "repoURL": "https://github.com/alchemmist/homelab.git",
+            "targetRevision": "main",
+            "path": path,
+            "helm": {
+                "releaseName": release,
+                **({"valueFiles": files} if files else {}),
+                "parameters": params,
+            },
+        }
+        or spec["destination"] != {"namespace": ns, "server": "https://kubernetes.default.svc"}
+    ):
+        msg = "unreviewed owner release inputs"
+        raise ValueError(msg)
+    chart = ROOT / path
+    command = ["helm", "template", release, str(chart), "-n", ns]
+    for value_file in files:
+        command.extend(["-f", str(chart / value_file)])
+    for param in params:
+        command.extend(["--set", plain(param["name"]) + "=" + plain(param["value"])])
+    raw = subprocess.check_output(command)
+
+    return [d for d in yaml.safe_load_all(raw) if d]
+
+
+def render() -> str:
+    """Compile the closed-root admission bitmap for every reviewed owner."""
+    catalog = yaml.safe_load(CATALOG.read_text())
+    bits = {
+        k: eligible(owner_render(owner=w), catalog, owner=w)
+        for k, w in [
+            ("closedBlog", "blog"),
+            ("closedFormatQuorum", APP),
+            ("closedWiki", "wiki-runtime"),
+            ("closedMonori", "monori"),
+            ("closedPrAgent", "pr-agent"),
+            ("closedVenice", "venice-api"),
+            ("closedRemark", "remark42"),
+            ("closedUmami", "umami"),
+            ("closedImg", "img-proxy"),
+            ("closedLms", "lms"),
+            ("closedWishlist", "wishlist"),
+        ]
+    }
+    bits.update(render_status(catalog))
+    bits["closedArgo"] = argo_eligible(catalog)
+    return "# Generated by python -m ci.quality.closed_root_owners\n" + yaml.safe_dump(bits)
+
+
+def main() -> int:
+    """Write or check the generated closed-root admission bitmap."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    value = render()
+    if args.check:
+        return int(not OUTPUT.is_file() or OUTPUT.read_text() != value)
+    OUTPUT.write_text(value)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

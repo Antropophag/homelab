@@ -14,7 +14,11 @@ spec:
     path: charts/uptime-kuma
     helm:
       releaseName: uptime-kuma
-      parameters: []
+      parameters:
+        - name: publicStatusHost
+          value: status.alchemmist.xyz
+        - name: publicEntry.kumaPolicyProxy.spreadAcrossEntrances
+          value: 'true'
   destination:
     namespace: uptime-kuma
     server: https://kubernetes.default.svc

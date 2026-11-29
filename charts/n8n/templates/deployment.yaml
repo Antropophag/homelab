@@ -1,32 +1,91 @@
 {{- if and .Values.serviceVpn.enabled (not .Values.googleTransportEnabled) }}
 {{- fail "Service VPN requires scoped verified Google transport" }}
 {{- end }}
+{{- if and .Values.queue.enabled .Values.queue.multimain.extraReplica }}
+{{- if ne (len .Values.queue.multimain.mainNodes) 2 }}
+{{- fail "Multi-main requires exactly two pinned mainNodes" }}
+{{- end }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   namespace: {{ $.Release.Namespace | quote }}
   name: n8n
 spec:
+  {{- if and .Values.queue.enabled .Values.queue.multimain.extraReplica }}
+  replicas: {{ len .Values.queue.multimain.mainNodes }}
+  strategy:
+    type: RollingUpdate
+    # With required pod anti-affinity (one main per node, two nodes total),
+    # maxSurge cannot place a new main while the old one still occupies its
+    # node, and maxUnavailable=0 forbids the controller from evicting it: a
+    # rolling update deadlocks. Roll 1-at-a-time instead, briefly dropping to
+    # a single main during deploys.
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  {{- else }}
   replicas: {{ .Values.replicaCount }}
   strategy:
     type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app: n8n
   template:
     metadata:
       annotations:
+        {{- with .Values.workflowConfigRevision }}
+        workflows.socrat/revision: {{ . | quote }}
+        {{- end }}
         checksum/service-vpn-script: {{ include (print $.Template.BasePath "/service-vpn.yaml") . | sha256sum }}
         checksum/yandex-extension: {{ include (print $.Template.BasePath "/yandex-extension.yaml") . | sha256sum }}
+        {{- if .Values.otelLogBridge.enabled }}
+        checksum/otel-log-bridge: {{ include (print $.Template.BasePath "/otel-log-bridge.yaml") . | sha256sum }}
+        {{- end }}
       labels:
         app: n8n
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- if .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.authentikPublicAlias }}
+      {{- if .Values.authentikPublicAlias.enabled }}
+      # Node socrat-5 blocks pod egress to the split-horizon LAN VIP (192.168.0.250)
+      # for auth.socrat.alchemmist.xyz; the public ingress IP is reachable instead.
+      hostAliases:
+        - ip: {{ .Values.authentikPublicAlias.ip }}
+          hostnames:
+            - {{ .Values.authentikPublicAlias.host }}
+      {{- end }}
+      {{- end }}
       tolerations:
         {{- toYaml .Values.tolerations | nindent 8 }}
+      {{- if and .Values.queue.enabled .Values.queue.multimain.extraReplica }}
+      # Queue multi-main: pin exactly to the two named nodes and force one
+      # pod per node, so a single node failure never takes both mains.
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                    app: n8n
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      {{- toYaml .Values.queue.multimain.mainNodes | nindent 22 }}
+      {{- else }}
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.nodeName }}
+      {{- end }}
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -34,10 +93,42 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      {{- if .Values.serviceVpn.enabled }}
       initContainers:
+        # Pin the controller ABI; an image upgrade requires reviewing this narrow guard.
+        - name: oidc-only-login
+          image: {{ include "n8n.image" . | quote }}
+          command: [node, -e]
+          args:
+            - |
+              const fs = require('fs'), crypto = require('crypto');
+              const src = fs.readFileSync('/usr/local/lib/node_modules/n8n/dist/controllers/auth.controller.js', 'utf8');
+              if (crypto.createHash('sha256').update(src).digest('hex') !== '12fd77c59ecc35d68690bb5e02b3e943605105c90865d973b995bc8b33f971a5') throw Error('Review n8n password handler before upgrade');
+              const marker = 'async login(req, res, payload) {';
+              if (src.split(marker).length !== 2) throw Error('Unexpected n8n password handler');
+              fs.writeFileSync('/guard/auth.controller.js', src.replace(marker, marker + " throw new forbidden_error_1.ForbiddenError('Use Authentik OIDC');"));
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 200m, memory: 96Mi}}
+          volumeMounts: [{name: login-guard, mountPath: /guard}]
+      {{- if .Values.queue.enabled }}
+        # One TLS trust bundle for PostgreSQL and redis-common CAs; Node accepts
+        # a single NODE_EXTRA_CA_CERTS file, so merge the PEMs at start.
+        - name: node-ca-bundle
+          image: {{ include "n8n.image" . | quote }}
+          command: [sh, -ec]
+          args:
+            - cat /etc/pg-common/ca.crt /etc/redis-common/ca.crt > /etc/node-ca/bundle.pem
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 200m, memory: 96Mi}}
+          volumeMounts:
+            - {name: node-ca, mountPath: /etc/node-ca}
+            {{- if .Values.postgresCaConfigMap }}
+            - {name: pg-common-ca, mountPath: /etc/pg-common, readOnly: true}
+            {{- end }}
+            - {name: redis-common-n8n, mountPath: /etc/redis-common, readOnly: true}
+      {{- end }}
+      {{- if .Values.serviceVpn.enabled }}
         - name: prepare-service-vpn
-          image: {{ .Values.image | quote }}
+          image: {{ include "n8n.image" . | quote }}
           command: [node, /vpn-script/prepare.js]
           securityContext:
             allowPrivilegeEscalation: false
@@ -53,7 +144,7 @@ spec:
       {{- end }}
       containers:
         - name: n8n
-          image: {{ .Values.image | quote }}
+          image: {{ include "n8n.image" . | quote }}
           env:
             {{- if .Values.database.postgresEnabled }}
             - {name: DB_TYPE, value: postgresdb}
@@ -73,7 +164,20 @@ spec:
             {{- end }}
             {{- if .Values.postgresCaConfigMap }}
             - name: NODE_EXTRA_CA_CERTS
+              {{- if .Values.queue.enabled }}
+              value: /etc/node-ca/bundle.pem
+              {{- else }}
               value: /etc/pg-common/ca.crt
+              {{- end }}
+            {{- else if .Values.queue.enabled }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/redis-common/ca.crt
+            {{- end }}
+            {{- if .Values.queue.enabled }}
+            {{- include "n8n.queueEnv" (dict "root" .) | nindent 12 }}
+            {{- if .Values.queue.multimain.extraReplica }}
+            - {name: N8N_MULTI_MAIN_SETUP_ENABLED, value: 'true'}
+            {{- end }}
             {{- end }}
             {{- if .Values.googleTransportEnabled }}
             - name: NODE_OPTIONS
@@ -107,6 +211,28 @@ spec:
               value: {{ .Values.webhookUrl }}
             - name: N8N_SECURE_COOKIE
               value: 'true'
+            {{- if .Values.s3BinaryData.enabled }}
+            - name: N8N_DEFAULT_BINARY_DATA_MODE
+              value: s3
+            - name: N8N_AVAILABLE_BINARY_DATA_MODES
+              value: filesystem,s3
+            - name: N8N_EXTERNAL_STORAGE_S3_HOST
+              value: {{ .Values.s3BinaryData.host }}
+            - name: N8N_EXTERNAL_STORAGE_S3_PROTOCOL
+              value: {{ .Values.s3BinaryData.protocol }}
+            - name: N8N_EXTERNAL_STORAGE_S3_FORCE_PATH_STYLE
+              value: 'true'
+            - name: N8N_EXTERNAL_STORAGE_S3_BUCKET_NAME
+              value: {{ .Values.s3BinaryData.bucket }}
+            - name: N8N_EXTERNAL_STORAGE_S3_BUCKET_REGION
+              value: {{ .Values.s3BinaryData.region }}
+            - name: N8N_EXTERNAL_STORAGE_S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.s3BinaryData.secretName | quote }}, key: accessKey}
+            - name: N8N_EXTERNAL_STORAGE_S3_ACCESS_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.s3BinaryData.secretName | quote }}, key: accessSecret}
+            {{- end }}
             - name: GENERIC_TIMEZONE
               value: Europe/Moscow
             - name: TZ
@@ -131,8 +257,15 @@ spec:
               port: http
             initialDelaySeconds: 30
           volumeMounts:
+            - {name: login-guard, mountPath: /usr/local/lib/node_modules/n8n/dist/controllers/auth.controller.js, subPath: auth.controller.js, readOnly: true}
+            {{- if .Values.queue.enabled }}
+            - {name: node-ca, mountPath: /etc/node-ca, readOnly: true}
+            {{- end }}
             {{- if .Values.postgresCaConfigMap }}
             - {name: pg-common-ca, mountPath: /etc/pg-common, readOnly: true}
+            {{- end }}
+            {{- if .Values.queue.enabled }}
+            - {name: redis-common-n8n, mountPath: /etc/redis-common, readOnly: true}
             {{- end }}
             - name: yandex-extension
               mountPath: /opt/n8n/yandex-extension
@@ -160,7 +293,48 @@ spec:
           volumeMounts:
             - {name: service-vpn-runtime, mountPath: /vpn-runtime, readOnly: true}
         {{- end }}
+      {{- if .Values.otelLogBridge.enabled }}
+        - name: otel-log-bridge
+          image: {{ .Values.otelLogBridge.image | quote }}
+          command: [python3, /bridge/bridge.py]
+          env:
+            - {name: BRIDGE_PORT, value: {{ .Values.otelLogBridge.port | quote }}}
+            - {name: LOKI_URL, value: {{ .Values.otelLogBridge.lokiUrl | quote }}}
+            - {name: LOKI_SERVER_NAME, value: {{ .Values.otelLogBridge.lokiServerName | quote }}}
+            - {name: TLS_DIR, value: /etc/otel-tls}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {cpu: 200m, memory: 96Mi}
+          readinessProbe:
+            exec:
+              command: [python3, -c, {{ printf "import socket; socket.create_connection(('127.0.0.1', %d), timeout=2).close()" (int .Values.otelLogBridge.port) | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - {name: otel-log-bridge-script, mountPath: /bridge, readOnly: true}
+            - {name: otel-log-bridge-tls, mountPath: /etc/otel-tls, readOnly: true}
+            - {name: otel-log-bridge-tmp, mountPath: /tmp}
+      {{- end }}
       volumes:
+        - {name: login-guard, emptyDir: {sizeLimit: 1Mi}}
+        {{- if .Values.otelLogBridge.enabled }}
+        - name: otel-log-bridge-script
+          configMap:
+            name: n8n-otel-log-bridge
+            defaultMode: 0440
+        - name: otel-log-bridge-tls
+          secret:
+            secretName: {{ .Values.otelLogBridge.secretName | quote }}
+            defaultMode: 0440
+        - name: otel-log-bridge-tmp
+          emptyDir: {medium: Memory, sizeLimit: 8Mi}
+        {{- end }}
         {{- if .Values.postgresCaConfigMap }}
         - name: pg-common-ca
           configMap: {name: {{ .Values.postgresCaConfigMap | quote }}}
@@ -179,6 +353,18 @@ spec:
         - name: yandex-extension
           configMap:
             name: n8n-yandex-extension
+        {{- if not .Values.queue.enabled }}
+        # Legacy single-node PVC. In queue mode binary data lives in RustFS and
+        # the two pinned mains/worker cannot all mount this node-local claim,
+        # so /home/node/.n8n becomes an emptyDir per pod.
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Values.persistence.claimName | default "n8n" }}
+        {{- else }}
+        - {name: data, emptyDir: {sizeLimit: 512Mi}}
+        - {name: node-ca, emptyDir: {sizeLimit: 1Mi}}
+        - name: redis-common-n8n
+          secret:
+            secretName: {{ .Values.queue.redis.secretName | quote }}
+            defaultMode: 0440
+        {{- end }}
