@@ -262,6 +262,7 @@ def one_shot_probe_semantics() -> None:
     # A declared one-shot probe with a real mismatched defect is still reported.
     job = probeless("Job", "broken-probe")
     container = job["spec"]["template"]["spec"]["containers"][0]
+    container["ports"] = [{"containerPort": 8080}]
     container["livenessProbe"] = {"tcpSocket": {"port": 8123}}
     require(
         any(
