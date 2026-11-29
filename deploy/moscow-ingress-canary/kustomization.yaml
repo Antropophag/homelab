@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - resources.yaml
+# Fail closed by default. Remove this patch entry only for approved activation.
+patches:
+  - path: route-off.yaml
+    target:
+      group: traefik.io
+      version: v1alpha1
+      kind: IngressRoute
+      name: moscow-ingress-canary
+      namespace: vpn-transit
