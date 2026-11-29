@@ -498,12 +498,12 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
                     "declaration before accepting a non-deny ingress"
                 )
                 literal = literal.replace(deny_block, "  ingress: []\n", 1)
+            # Each reviewed guard begins with a chomped {{- if }} directive, so the
+            # directive and its trailing newline are always a single replaceable
+            # unit; a bare directive with no following line cannot be reached here.
             for opening in (release_guard, "{{- if not .Values.retireFailedBackup }}"):
                 literal = literal.replace(opening + "\n", "", 1)
-                if literal.rstrip().endswith(opening):
-                    literal = literal.rstrip()[: -len(opening)].rstrip() + "\n"
             while "{{- end }}" in literal:
-                literal = literal.replace("{{- end }}\n", "", 1)
                 literal = literal.replace("{{- end }}", "", 1)
             # Resolve only the reviewed metadata header; policy bodies stay literal.
             literal = literal.replace(
