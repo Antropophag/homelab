@@ -119,6 +119,11 @@ alchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 2026112
 """
 
 
+def test_private_aaaa_accepts_maximum_record_ttl_and_unsigned_serial():
+    wire = NODATA.replace("60 IN SOA", "2147483647 IN SOA").replace("2026112601", "4294967295")
+    audit.check_empty_aaaa(wire, ["monori.alchemmist.xyz"])
+
+
 def test_private_aaaa_nodata():
     audit.check_empty_aaaa(NODATA, ["monori.alchemmist.xyz"])
 
@@ -136,6 +141,7 @@ def test_private_aaaa_nodata():
         ("ns1.", "ns3."),
         ("xyz. 60 IN SOA", "other. 60 IN SOA"),
         ("60 IN SOA", "2147483648 IN SOA"),
+        ("2026112601", "4294967296"),
         ("604800", "4294967296"),
         (" 30 ", " -1 "),
     ],
