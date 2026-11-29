@@ -634,10 +634,11 @@ def release_peer_objects(target, selected, renders):
             raise ValueError(msg)
         # The Service and the pods behind it: existence providers are full objects,
         # not synthetic stubs, and stay attributed to their own release.
+        identities = set(wanted)
         objects += [
             doc
             for doc in renders[peer_id]
-            if (doc["kind"], doc["metadata"]["name"]) in set(wanted)
+            if (doc["kind"], doc["metadata"]["name"]) in identities
         ]
     return objects
 
