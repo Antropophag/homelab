@@ -594,7 +594,7 @@ def provider_registry(directory: Path | None = None) -> ProviderRegistry:
             entry = {
                 "consumer": raw.get("consumer"),
                 "kind": raw.get("kind"),
-                "namespace": raw.get("namespace"),
+                "namespace": raw.get("namespace", ""),
                 "name": raw.get("name"),
                 "checks": tuple(raw.get("checks", ())),
                 "evidence": raw.get("evidence"),
@@ -607,6 +607,12 @@ def provider_registry(directory: Path | None = None) -> ProviderRegistry:
                 not entry["namespace"] and entry["kind"] not in MANIFEST_CLUSTER_SCOPED_KINDS
             ):
                 raise ValueError("Incomplete provider registry entry in " + path.name)
+            namespace = entry["namespace"]
+            if not isinstance(namespace, str) or (
+                namespace and entry["kind"] in MANIFEST_CLUSTER_SCOPED_KINDS
+            ):
+                msg = f"Invalid registry namespace for {entry['kind']} in {path.name}"
+                raise ValueError(msg)
             if not entry["checks"] or set(entry["checks"]) - REGISTRABLE_CHECKS:
                 message = "Non-registrable check in " + path.name + ": " + str(entry["name"])
                 raise ValueError(message)
