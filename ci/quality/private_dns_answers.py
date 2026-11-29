@@ -92,9 +92,9 @@ def check_empty_aaaa(output: str, names: list[str]) -> None:
             len(soa) != SOA_FIELDS
             or soa[0] != ZONE + "."
             or soa[2:6] != ["IN", "SOA", "ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
-            or not all(
-                re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in [soa[1], *soa[6:]]
-            )
+            or not re.fullmatch(r"[0-9]{1,10}", soa[1])
+            or int(soa[1]) >= 2**31
+            or not all(re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in soa[6:])
         ):
             reason = "invalid AAAA authority SOA"
             raise ValueError(reason)

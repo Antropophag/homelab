@@ -135,6 +135,7 @@ def test_private_aaaa_nodata():
         (";monori.", ";cats."),
         ("ns1.", "ns3."),
         ("xyz. 60 IN SOA", "other. 60 IN SOA"),
+        ("60 IN SOA", "2147483648 IN SOA"),
         ("604800", "4294967296"),
         (" 30 ", " -1 "),
     ],
