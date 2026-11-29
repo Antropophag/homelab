@@ -343,6 +343,13 @@ def host_boundary_semantics() -> None:
         ),
         "structural privileged-bind contract still got a run-as-non-root finding",
     )
+    expanded = hostnet("extra-capability", True)
+    binder = expanded["spec"]["template"]["spec"]["containers"][0]
+    binder["securityContext"]["capabilities"]["add"].append("SYS_ADMIN")
+    require(
+        any(f["ruleId"] == "kube-linter-run-as-non-root" for f in kube_lint(stub, [expanded])),
+        "extra capability received the privileged-bind exemption",
+    )
     # Anything narrower than the full contract keeps the finding: this pod is
     # the same hostNetwork 443 binder, but without the one-capability narrowing.
     loose = hostnet("lazy-binder", False)

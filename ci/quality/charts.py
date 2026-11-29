@@ -472,9 +472,7 @@ def privileged_bind_contracts(resources) -> set:
             if context.get("runAsNonRoot") is not False:
                 continue
             caps = context.get("capabilities") or {}
-            if (caps.get("drop") or []) != ["ALL"] or not "NET_BIND_SERVICE" in (
-                caps.get("add") or []
-            ):
+            if (caps.get("drop") or []) != ["ALL"] or caps.get("add") != ["NET_BIND_SERVICE"]:
                 continue
             ports = [
                 p.get("containerPort")
