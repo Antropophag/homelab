@@ -139,11 +139,12 @@ def release_namespace_semantics() -> None:
         "namespace" not in docs[1]["metadata"],
         "cluster-scoped object received a release namespace",
     )
-    issuer = {
-        "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer", "metadata": {"name": "issuer"}
-    }
-    apply_release_namespace(stub, [issuer])
-    require("namespace" not in issuer["metadata"], "ClusterIssuer received a release namespace")
+    for api, kind in (
+        ("cert-manager.io/v1", "ClusterIssuer"), ("v1", "Node"), ("v1", "PersistentVolume")
+    ):
+        cluster_object = {"apiVersion": api, "kind": kind, "metadata": {"name": "test"}}
+        apply_release_namespace(stub, [cluster_object])
+        require("namespace" not in cluster_object["metadata"], f"{kind} received a namespace")
     rules = {item["ruleId"] for item in kube_lint(stub, docs)}
     require(
         "kube-linter-use-namespace" not in rules,
