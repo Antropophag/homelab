@@ -290,10 +290,11 @@ def run(route: Route = Route.BLOG) -> dict[str, object]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--route", choices=[r.name.lower() for r in Route], default="blog")
+    routes = {r.name.lower(): r for r in Route}
+    parser.add_argument("--route", choices=sorted(routes), default="blog")
     args = parser.parse_args()
     try:
-        print(json.dumps(run(Route[args.route.upper()]), sort_keys=True))
+        print(json.dumps(run(routes[args.route]), sort_keys=True))
     except (
         ValueError,
         KeyError,
