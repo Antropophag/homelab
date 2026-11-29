@@ -601,8 +601,12 @@ def provider_registry(directory: Path | None = None) -> ProviderRegistry:
             if not entry["checks"] or set(entry["checks"]) - REGISTRABLE_CHECKS:
                 message = "Non-registrable check in " + path.name + ": " + str(entry["name"])
                 raise ValueError(message)
-            reference = local_path(str(entry["evidence"]))
-            if entry["name"] not in reference.read_text():
+            try:
+                evidence = local_path(str(entry["evidence"])).read_text()
+            except (OSError, ValueError) as error:
+                msg = f"Invalid evidence for {entry['name']} in {path.name}: {entry['evidence']}"
+                raise ValueError(msg) from error
+            if entry["name"] not in evidence:
                 raise ValueError("Evidence does not name the object in " + path.name)
             key = (entry["consumer"], entry["kind"], entry["namespace"], entry["name"])
             if key in entries:
