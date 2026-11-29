@@ -237,6 +237,7 @@ def arguments(target: Mapping[str, object]) -> list[str]:
 
 MANIFEST_CLUSTER_SCOPED_KINDS = frozenset(
     {
+        "ClusterIssuer",
         "ClusterRoleBinding",
         "ClusterRole",
         "CustomResourceDefinition",
