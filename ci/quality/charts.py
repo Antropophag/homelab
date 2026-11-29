@@ -629,11 +629,14 @@ def release_peer_objects(target, selected, renders):
             raise ValueError(message)
         if peer_id not in renders:
             renders[peer_id] = render(peer)
+        if renders[peer_id] is None:
+            msg = f"Cannot check {target['id']}: provider {peer_id} failed to render"
+            raise ValueError(msg)
         # The Service and the pods behind it: existence providers are full objects,
         # not synthetic stubs, and stay attributed to their own release.
         objects += [
             doc
-            for doc in renders[peer_id] or []
+            for doc in renders[peer_id]
             if (doc["kind"], doc["metadata"]["name"]) in set(wanted)
         ]
     return objects
