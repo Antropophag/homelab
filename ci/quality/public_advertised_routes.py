@@ -26,9 +26,17 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+WISHLIST = "wishlist.alchemmist.xyz"
+WISHLIST_MISSING = "/static/ingress-witness-absent.css"
+WISHLIST_CSS_SHA256 = "0517b21fbc2bb477daf4921857a00d5fa1668fe5d1a3b9845a63a3a57c453809"
+UMAMI = "umami.alchemmist.xyz"
+# Reviewed public asset bytes; version drift needs a fresh baseline.
+UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
 LMS = "lms.alchemmist.xyz"
 PATHS = {
     LMS: "/api/me",
+    UMAMI: "/api/websites",
+    WISHLIST: "/static/style.css",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -40,7 +48,9 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
+    WISHLIST: (WISHLIST_MISSING,),
     MONORI: (MONORI_MODE,),
     ARGO: ("/api/version",),
     HARBOR: ("/v2", "/api/v2.0/ping"),
@@ -131,6 +141,21 @@ def _path(host, ip, path):
         return "invalid-response"
     if login:
         return "matched" if code == b"303" else "unexpected-login-status"
+    if host == WISHLIST:
+        if path == PATHS[WISHLIST] and (
+            code,
+            mime,
+            len(body),
+            hashlib.sha256(body).hexdigest(),
+        ) == (b"200", b"text/css", 17556, WISHLIST_CSS_SHA256):
+            return "matched"
+        if path == WISHLIST_MISSING and (code, mime, body) == (
+            b"404",
+            b"application/json",
+            b'{"detail":"Not Found"}',
+        ):
+            return "matched"
+        return "unexpected-static-response"
     if host == REMARK:
         if (path, code, mime, body) in (
             ("/ping", b"200", b"text/plain", b"pong"),
@@ -152,14 +177,38 @@ def _path(host, ip, path):
         and b"<title>Personal blog of Anton Grishin</title>" in body
     ):
         return "matched"
+    if (
+        host == UMAMI
+        and path == "/script.js"
+        and code == b"200"
+        and mime == b"application/javascript"
+        and hashlib.sha256(body).hexdigest() == UMAMI_SCRIPT
+    ):
+        return "matched"
     if host == HARBOR and code == b"200":
         if path == "/v2" and mime == b"text/html" and b"<title>Harbor</title>" in body:
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR)):
+    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI)):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
+            if host == UMAMI and isinstance(data, dict):
+                if (
+                    path == "/api/heartbeat"
+                    and code == b"200"
+                    and set(data) == {"ok"}
+                    and data["ok"] is True
+                ):
+                    return "matched"
+                if (
+                    path == "/api/websites"
+                    and code == b"401"
+                    and data
+                    == {"error": {"message": "Unauthorized", "code": "unauthorized", "status": 401}}
+                    and type(data["error"]["status"]) is int
+                ):
+                    return "matched"
             if host == ARGO and isinstance(data, dict):
                 if (
                     path == "/api/version"

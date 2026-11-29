@@ -1,4 +1,5 @@
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -537,3 +538,143 @@ def test_lms_login_timeout_is_not_a_redirect_result(monkeypatch):
         SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
     )
     assert checks._path(checks.LMS, "192.0.2.1", "/") == "timeout"
+
+
+@pytest.mark.parametrize(
+    "path,reply,ok",
+    [
+        ("/api/heartbeat", b'{"ok":true}\n200 application/json', True),
+        ("/api/heartbeat", b'{"ok":1}\n200 application/json', False),
+        ("/api/heartbeat", b'{"ok":false,"ok":true}\n200 application/json', False),
+        (
+            "/api/websites",
+            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401}}\n401 application/json',
+            True,
+        ),
+        (
+            "/api/websites",
+            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401.0}}\n401 application/json',
+            False,
+        ),
+        ("/api/websites", b"[]\n200 application/json", False),
+        ("/script.js", b"fixture\n200 application/javascript; charset=UTF-8", True),
+        ("/script.js", b"drift\n200 application/javascript", False),
+        ("/script.js", b"fixture\n200 text/html", False),
+    ],
+)
+def test_umami_requires_native_denial_heartbeat_and_reviewed_bytes(
+    monkeypatch, path, reply, ok
+):
+    import hashlib
+
+    monkeypatch.setattr(checks, "UMAMI_SCRIPT", hashlib.sha256(b"fixture").hexdigest())
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://" + checks.UMAMI + path
+        assert args[args.index("--resolve") + 1] == checks.UMAMI + ":443:192.0.2.1"
+        return subprocess.CompletedProcess(args, 0, reply)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert (checks._path(checks.UMAMI, "192.0.2.1", path) == "matched") is ok
+
+
+def test_reviewed_umami_digest_has_sha256_shape():
+    import re
+
+    assert re.fullmatch(r"[0-9a-f]{64}", checks.UMAMI_SCRIPT)
+
+
+def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
+    import hashlib
+
+    css = b"x" * 17556
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+    for first, last, expected in [
+        (css, b'{"detail":"Not Found"}\n404 application/json', "matched"),
+        (css, b"{}\n404 application/json", "unexpected-static-response"),
+        (
+            css,
+            b'{"detail":"Not Found"}\n200 application/json',
+            "unexpected-static-response",
+        ),
+        (css[:-1] + b"y", None, "unexpected-static-response"),
+    ]:
+        urls = []
+
+        def run(args, **kwargs):
+            assert (
+                args[args.index("--resolve") + 1]
+                == "wishlist.alchemmist.xyz:443:192.0.2.1"
+            )
+            assert not {"--cookie", "--location", "--insecure"} & set(args)
+            urls.append(args[-1])
+            body = first + b"\n200 text/css" if len(urls) == 1 else last
+            return subprocess.CompletedProcess(args, 0, body)
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        assert checks.check(checks.WISHLIST, "192.0.2.1") == expected
+        assert urls == ["https://wishlist.alchemmist.xyz/static/style.css"] + (
+            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"]
+            if last
+            else []
+        )
+
+
+@pytest.mark.parametrize(
+    "length,want",
+    [
+        (17555, "unexpected-static-response"),
+        (17556, "matched"),
+        (17557, "unexpected-static-response"),
+    ],
+)
+def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length, want):
+    import hashlib
+
+    css = b"x" * length
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/style.css"
+        return subprocess.CompletedProcess(args, 0, css + b"\n200 text/css")
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (
+        checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST])
+        == want
+    )
+
+
+@pytest.mark.parametrize(
+    "suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")]
+)
+def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
+    monkeypatch, suffix, want
+):
+    def run(args, **kwargs):
+        assert (
+            args[-1]
+            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
+        )
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            b'{"detail":"Not Found"}'
+            + suffix
+            + b"\n404 application/json; charset=utf-8",
+        )
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks._path(checks.WISHLIST, "192.0.2.1", checks.WISHLIST_MISSING) == want
