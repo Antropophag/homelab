@@ -49,29 +49,7 @@ imagePullSecrets:
 #     rustfs.rustfs.svc.cluster.local:9000 (/src/assets -> /cats-media/).
 # Fatigue-style qualitative idle (static nginx) retained from existing values.
 
-probes:
-  port: 5173
-  path: /
-  readiness:
-    initialDelaySeconds: 3
-    periodSeconds: 10
-  liveness:
-    initialDelaySeconds: 10
-    periodSeconds: 20
-
-podSecurityContext:
-  runAsNonRoot: true
-  runAsUser: 101
-  runAsGroup: 101
-  fsGroup: 101
-  seccompProfile:
-    type: RuntimeDefault
-
-containerSecurityContext:
-  readOnlyRootFilesystem: true
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop: ["ALL"]
+# Readiness follows service.targetPort; security settings are fixed by the template.
 
 writableMounts:
   - {mountPath: /var/cache/nginx}
