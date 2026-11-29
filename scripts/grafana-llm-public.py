@@ -141,11 +141,12 @@ def main() -> None:
             need(a.approve_plan_hash == digest, "Fresh exact plan approval required")
             (STATE / "before.json").write_text(json.dumps(context))
             (STATE / "uncertain.json").write_text(json.dumps({"plan_hash": digest}))
-            code, _after = api("POST", endpoint, desired)
+            code, after = api("POST", endpoint, desired)
             need(
                 code in [200, 201],
                 "Public share create failed; no fallback to anonymous Viewer",
             )
+            need(after.get("uid") == UID, "Public share create echoed another dashboard")
             code, verify = api("GET", endpoint)
             need(
                 code == 200 and all(verify.get(k) == v for k, v in desired.items()),
