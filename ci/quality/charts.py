@@ -352,7 +352,7 @@ def policies(resource: Mapping[str, object]) -> list[tuple[str, str]]:
     return errors
 
 
-RELEASE_PEERS = {
+RELEASE_PEERS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
     # Monitoring-k3s probes scrapes cross-namespace backends: its Service objects
     # and the monitoring-service-probes NetworkPolicy reference pods owned by
     # other releases in other namespaces. Load the real provider objects as lint
@@ -363,8 +363,8 @@ RELEASE_PEERS = {
         ("vllm-0", [("Deployment", "vllm")]),
         ("traefik-edge-0", [("Deployment", "traefik-edge")]),
     ],
-    "litellm-2": ("litellm-0", [("Service", "litellm"), ("Deployment", "litellm")]),
-    "rustfs-0": ("authentik-0", [("Service", "authentik-server"), ("Deployment", "authentik-server")]),
+    "litellm-2": [("litellm-0", [("Service", "litellm"), ("Deployment", "litellm")])],
+    "rustfs-0": [("authentik-0", [("Service", "authentik-server"), ("Deployment", "authentik-server")])],
     # Cross-release NetworkPolicy peers: the ingress/egress pod selector names a
     # workload owned by a different Helm release in the same namespace. Load that
     # provider release's real objects as lint context so kube-linter resolves the
@@ -390,7 +390,7 @@ RELEASE_PEERS = {
         ("postgres-platform-0", [("Service", "pg-common-rw"), ("StatefulSet", "pg-common-1"), ("StatefulSet", "pg-common-2")]),
         ("authentik-0", [("Service", "authentik-server"), ("Deployment", "authentik-server")]),
     ],
-    "open-terminal-0": ("open-webui-0", [("Deployment", "open-webui")]),
+    "open-terminal-0": [("open-webui-0", [("Deployment", "open-webui")])],
 }
 
 
@@ -619,13 +619,7 @@ def release_peer_objects(target, selected, renders):
     """Return the exact provider objects another release renders for a target."""
     # These consumers reference objects rendered by a different Helm source.
     # Only the actual provider object is context; it still has its own gate.
-    link = RELEASE_PEERS.get(target["id"])
-    if not link:
-        return []
-    # A target may draw cross-release peers from more than one provider release,
-    # so the value is either a single (peer_id, wanted) link or a list of them.
-    # A single link starts with a peer_id string; a list of links starts with a link.
-    links = link if isinstance(link[0], tuple) else [link]
+    links = RELEASE_PEERS.get(target["id"], [])
     objects = []
     for peer_id, wanted in links:
         peer = next((t for t in selected if t["id"] == peer_id), None)
@@ -841,30 +835,6 @@ def library_consumer(target: RenderTarget, selected: list[RenderTarget]) -> Rend
             return consumers[0]
     message = "Library chart lacks an inventoried, exact-version locked consumer"
     raise ValueError(message)
-
-
-def context_peers(
-    target: RenderTarget,
-    selected: list[RenderTarget],
-    renders: dict[str, list[dict[str, object]] | None],
-) -> list[dict[str, object]]:
-    """Collect the provider objects a consumer must see without owning their findings."""
-    # These consumers reference objects rendered by a different Helm source.
-    # Only the actual provider object is context; it still has its own gate.
-    peers: list[dict[str, object]] = []
-    link = RELEASE_PEERS.get(target["id"])
-    if link:
-        peer_id, kind, name = link
-        peer = next(t for t in selected if t["id"] == peer_id)
-        if peer_id not in renders:
-            renders[peer_id] = render(peer)
-        rendered = renders[peer_id]
-        peers = [
-            doc
-            for doc in rendered or []
-            if doc["kind"] == kind and plain(view(doc["metadata"])["name"]) == name
-        ]
-    return peers
 
 
 def object_findings(
