@@ -3,7 +3,16 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ci.quality.charts import Pins, apply_release_namespace, provider_registry, RenderTarget, authentik_accounts, kube_lint, render, targets
+from ci.quality.charts import (
+    Pins,
+    RenderTarget,
+    apply_release_namespace,
+    authentik_accounts,
+    kube_lint,
+    provider_registry,
+    render,
+    targets,
+)
 from ci.quality.closed_root_backend import entries, plain, view
 
 HEALTH_SERVICE = "monitoring-grafana-mcp-health"
@@ -130,7 +139,9 @@ def release_namespace_semantics() -> None:
         "namespace" not in docs[1]["metadata"],
         "cluster-scoped object received a release namespace",
     )
-    issuer = {"apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer", "metadata": {"name": "issuer"}}
+    issuer = {
+        "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer", "metadata": {"name": "issuer"}
+    }
     apply_release_namespace(stub, [issuer])
     require("namespace" not in issuer["metadata"], "ClusterIssuer received a release namespace")
     rules = {item["ruleId"] for item in kube_lint(stub, docs)}
@@ -242,7 +253,8 @@ def registry_semantics() -> None:
         except ValueError:
             pass
         else:
-            raise ValueError("registry loader accepted unconvinced evidence")
+            msg = "registry loader accepted unconvinced evidence"
+            raise ValueError(msg)
 
 
 
@@ -298,7 +310,6 @@ def host_boundary_semantics() -> None:
         }
         return doc
 
-    from ci.quality import charts
 
     # A hostNetwork pod needs no placebo NetworkPolicy: the node owns the boundary.
     require(

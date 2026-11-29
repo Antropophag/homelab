@@ -116,7 +116,7 @@ def _serve_health(port: int) -> None:
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
+        def do_GET(self) -> None:
             if self.path in ("/healthz", "/health/ready", "/health/live"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/plain")
@@ -125,7 +125,7 @@ def _serve_health(port: int) -> None:
             else:
                 self.send_error(404)
 
-        def log_message(self, *args):
+        def log_message(self, format: str, *args: object) -> None:
             return
 
     HTTPServer(("0.0.0.0", port), _Handler).serve_forever()
