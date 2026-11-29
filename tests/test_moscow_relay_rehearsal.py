@@ -322,6 +322,7 @@ def test_relay_owner_reads_container_status_list_without_weakening_binding(monke
     status["ready"] = False
     with pytest.raises(ValueError):
         probe.pod_owner()
+    status["ready"] = True
     pod["status"]["containerStatuses"] = status
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="observation is not a list"):
         probe.pod_owner()
