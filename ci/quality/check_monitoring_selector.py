@@ -319,6 +319,12 @@ def host_boundary_semantics() -> None:
         ),
         "hostNetwork workload without a policy got a non-isolated finding",
     )
+    cron = probeless("CronJob", "scheduled-relay")
+    cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]["hostNetwork"] = True
+    require(
+        not any(f["ruleId"] == "kube-linter-non-isolated-pod" for f in kube_lint(stub, [cron])),
+        "scheduled host-network workload lost its owner identity",
+    )
     # Off-hostNetwork workloads keep the isolation requirement in full.
     isolated = probeless("Deployment", "serving")
     require(

@@ -454,7 +454,10 @@ def _pod_spec(doc) -> dict | None:
         return None
     if doc["kind"] == "Pod":
         return doc.get("spec") or None
-    return ((doc.get("spec") or {}).get("template") or {}).get("spec") or None
+    owner = doc.get("spec") or {}
+    if doc["kind"] == "CronJob":
+        owner = (owner.get("jobTemplate") or {}).get("spec") or {}
+    return (owner.get("template") or {}).get("spec") or None
 
 
 def privileged_bind_contracts(resources) -> set:
