@@ -360,6 +360,13 @@ def host_boundary_semantics() -> None:
         ),
         "root workload without the capability contract lost its run-as-non-root finding",
     )
+    mixed = hostnet("binder-with-sidecar", True)
+    siblings = mixed["spec"]["template"]["spec"]["containers"]
+    siblings.append({**siblings[0], "name": "sidecar", "ports": []})
+    require(
+        any(f["ruleId"] == "kube-linter-run-as-non-root" for f in kube_lint(stub, [mixed])),
+        "sibling inherited another container's bind contract",
+    )
     # And an ordinary root workload keeps the finding too.
     ordinary = probeless("Deployment", "plain-root")
     ordinary["spec"]["template"]["spec"]["containers"][0]["securityContext"] = {

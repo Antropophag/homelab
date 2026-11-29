@@ -467,6 +467,12 @@ def privileged_bind_contracts(resources) -> set:
         spec = _pod_spec(doc)
         if not spec or not spec.get("hostNetwork"):
             continue
+        # Findings are keyed by workload, not container. Never discard a
+        # sibling container's finding on the strength of one valid binder.
+        if len(spec.get("containers") or ()) != 1 or any(
+            spec.get(key) for key in ("initContainers", "ephemeralContainers")
+        ):
+            continue
         for container in spec.get("containers") or ():
             context = container.get("securityContext") or {}
             if context.get("runAsNonRoot") is not False:
@@ -479,7 +485,7 @@ def privileged_bind_contracts(resources) -> set:
                 for p in container.get("ports") or ()
                 if isinstance(p.get("containerPort"), int)
             ]
-            if any(port < 1024 for port in ports):
+            if any(0 < port < 1024 for port in ports):
                 meta = doc["metadata"]
                 contracts.add(
                     (doc["kind"], meta.get("namespace", ""), meta["name"])
