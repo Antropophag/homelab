@@ -28,7 +28,7 @@ activation of the separate DNS canary each require their own approval.
 ## Git route switch (default: off)
 
 The existing directory source now auto-detects Kustomize. `resources.yaml`
-retains the original active rule; `kustomization.yaml` applies `route-off.yaml`
+retains the original active rule; `kustomization.yaml` applies an inline route-off patch
 by default. The resulting rule requires the fixed Host and its negation, so
 no request can select it. The same IngressRoute identity remains managed:
 Argo updates it in place even with `prune: false`. No resource deletion,

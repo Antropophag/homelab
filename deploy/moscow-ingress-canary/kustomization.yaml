@@ -4,7 +4,10 @@ resources:
   - resources.yaml
 # Fail closed by default. Remove this patch entry only for approved activation.
 patches:
-  - path: route-off.yaml
+  - patch: |-
+      - op: replace
+        path: /spec/routes/0/match
+        value: Host(`ingress-canary-moscow.alchemmist.xyz`) && Path(`/ingress-check`) && Method(`GET`) && !Host(`ingress-canary-moscow.alchemmist.xyz`)
     target:
       group: traefik.io
       version: v1alpha1
