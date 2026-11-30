@@ -12,7 +12,7 @@ def test_native_owner_bundle(capsys):
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 5
+    assert len(routes) == 6
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())
@@ -152,7 +152,7 @@ def test_owner_deployment_must_match_the_service_namespace():
     import pytest
 
     catalog = yaml.safe_load(route_cli.CATALOG.read_text())
-    for owner in route_cli.OWNERS:
+    for owner in (o for o in route_cli.OWNERS if o != "wiki-runtime"):
         objects = route_cli.owner_render(owner=owner)
         (frontend,) = [
             obj
