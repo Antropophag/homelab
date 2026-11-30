@@ -24,3 +24,15 @@ def test_owner_render_and_drift():
         compile_route(changed, catalog)
     with pytest.raises(ValueError):
         compile_route([], catalog)
+
+
+def test_changed_config_is_not_an_approved_wiki_runtime():
+    objects = owner_render(owner="wiki-runtime")
+    (cfg,) = [
+        o
+        for o in objects
+        if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "wiki-runtime-wiki"
+    ]
+    cfg["data"]["extra"] = "unreviewed"
+    with pytest.raises(ValueError):
+        compile_route(objects, yaml.safe_load(CATALOG.read_text()))
