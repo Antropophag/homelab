@@ -12,7 +12,20 @@ def test_native_owner_bundle(capsys):
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 5
+    expected = {
+        "blog-www": ("blog-native", "blog"),
+        "format_quorum-web": ("format_quorum-native", "format-quorum"),
+        "lms-native": ("lms-native", "lms"),
+        "monori-frontend": ("monori-frontend", "monori"),
+        "wishlist-native": ("wishlist-native", "wishlist"),
+    }
+    assert set(routes) == set(expected)
+    assert set(http["services"]) == {service for service, _ in expected.values()}
+    for name, (service, owner) in expected.items():
+        assert routes[name]["service"] == service
+        assert http["services"][service]["loadBalancer"]["servers"] == [
+            {"url": f"http://{owner}.{owner}.svc.cluster.local:80"}
+        ]
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())
