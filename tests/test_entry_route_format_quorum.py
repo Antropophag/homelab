@@ -29,3 +29,15 @@ def test_owner_render_and_drift():
         compile_route(drift, catalog)
     with pytest.raises(ValueError):
         compile_route(objects, {"hosts": {}})
+
+
+def test_formatter_resource_inventory_and_deployment_pin_are_independent():
+    objects = owner_render(owner="format-quorum")
+    catalog = yaml.safe_load(CATALOG.read_text())
+    missing = [o for o in objects if o["metadata"]["name"] != "format-quorum-tests"]
+    with pytest.raises(ValueError, match="unreviewed formatter owner set"):
+        compile_route(missing, catalog)
+    deployment = next(o for o in objects if o["kind"] == "Deployment")
+    deployment["metadata"].setdefault("annotations", {})["test.invalid/drift"] = "1"
+    with pytest.raises(ValueError, match="unsupported Format Quorum owner render"):
+        compile_route(objects, catalog)
