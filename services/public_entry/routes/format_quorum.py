@@ -30,6 +30,9 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         (o["kind"], o["metadata"]["name"]) for o in objects
     ) != sorted(expected):
         raise ValueError("unreviewed formatter owner set")
+    # Pin the complete Deployment returned by owner_render(owner="format-quorum").
+    # Recompute only after reviewing the Git/Helm workload diff, using the
+    # sorted compact JSON UTF-8 bytes below (no live/defaulted API fields).
     (deployment,) = [o for o in objects if o["kind"] == "Deployment"]
     if (
         hashlib.sha256(

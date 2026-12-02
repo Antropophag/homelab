@@ -10,7 +10,7 @@ from services.public_entry.routes.format_quorum import compile_route
 
 
 def test_owner_render_and_drift():
-    objects = owner_render()
+    objects = owner_render(owner="format-quorum")
     catalog = yaml.safe_load(CATALOG.read_text())
     result = compile_route(objects, catalog)
     router = result["http"]["routers"]["format_quorum-web"]
