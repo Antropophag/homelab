@@ -6,8 +6,11 @@ resources:
 patches:
   - patch: |-
       - op: replace
-        path: /spec/routes/0/match
-        value: Host(`ingress-canary-moscow.alchemmist.xyz`) && Path(`/ingress-check`) && Method(`GET`) && !Host(`ingress-canary-moscow.alchemmist.xyz`)
+        path: /spec/routes
+        value:
+          - kind: Rule
+            match: Host(`ingress-canary-moscow.alchemmist.xyz`) && Path(`/ingress-check`) && Method(`GET`) && !Host(`ingress-canary-moscow.alchemmist.xyz`)
+            services: [{name: moscow-ingress-canary, port: 80}]
     target:
       group: traefik.io
       version: v1alpha1
