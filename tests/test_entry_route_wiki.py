@@ -34,5 +34,5 @@ def test_changed_config_is_not_an_approved_wiki_runtime():
         if o["kind"] == "ConfigMap" and o["metadata"]["name"] == "wiki-runtime-wiki"
     ]
     cfg["data"]["extra"] = "unreviewed"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^unsupported wiki owner semantics$"):
         compile_route(objects, yaml.safe_load(CATALOG.read_text()))
