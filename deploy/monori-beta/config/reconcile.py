@@ -227,7 +227,11 @@ def reconcile() -> None:
         if len(prs) < GITHUB_PAGE_SIZE:
             break
         page += 1
-    candidates = existing.keys() - opened
+    cleanup_previews(existing, existing.keys() - opened)
+
+
+def cleanup_previews(existing: dict[str, KubeItem], candidates: set[str]) -> None:
+    """Filter recent closures and verify each remaining pull before deleting by UID."""
     if len(candidates) > 1:
         recent = cast(
             "list[ListedClosedPull]",

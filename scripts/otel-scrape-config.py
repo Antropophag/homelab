@@ -187,6 +187,15 @@ def retire_switcher_probe(scrape: _JSON) -> _JSON:
     return result
 
 
+def refresh_http_probe(job: _JSON, target: _JSON, legacy_url: str, error: str) -> None:
+    """Accept only the frozen or current HTTP target before updating a probe."""
+    desired = {"module": ["http_2xx"], "target": [target["url"]]}
+    legacy = {"module": ["http_2xx"], "target": [legacy_url]}
+    if target["module"] != "http_2xx" or job.get("params") not in (legacy, desired):
+        raise ValueError(error)
+    job["params"] = desired
+
+
 def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
     """Keep captured native scrape bundles aligned with the owned VPS probe."""
     targets = cast(
@@ -213,27 +222,21 @@ def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
         ]
         if identity == ["vllm"]:
             (target,) = (t for t in targets if t["id"] == "vllm")
-            desired = {"module": ["http_2xx"], "target": [target["url"]]}
-            legacy = {
-                "module": ["http_2xx"],
-                "target": ["http://vllm.llm.svc.cluster.local:8000/health"],
-            }
-            if target["module"] != "http_2xx" or job.get("params") not in (
-                legacy,
-                desired,
-            ):
-                msg = "Unrecognized Muse probe"
-                raise ValueError(msg)
-            job["params"] = desired
+            refresh_http_probe(
+                job,
+                target,
+                "http://vllm.llm.svc.cluster.local:8000/health",
+                "Unrecognized Muse probe",
+            )
             continue
         if identity == ["syncthing-0"]:
             (target,) = (t for t in targets if t["id"] == "syncthing-0")
-            desired = {"module": ["http_2xx"], "target": [target["url"]]}
-            legacy = {"module": ["http_2xx"], "target": ["http://10.250.0.1:18444/healthz"]}
-            if target["module"] != "http_2xx" or job.get("params") not in (legacy, desired):
-                msg = "Unrecognized socrat-0 gateway probe"
-                raise ValueError(msg)
-            job["params"] = desired
+            refresh_http_probe(
+                job,
+                target,
+                "http://10.250.0.1:18444/healthz",
+                "Unrecognized socrat-0 gateway probe",
+            )
         if identity == ["nfs"]:
             target = next(t for t in targets if t["id"] == "nfs")
             desired = {"module": ["tcp_connect"], "target": [target["url"]]}

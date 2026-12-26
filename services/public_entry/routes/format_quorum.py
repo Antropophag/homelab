@@ -16,9 +16,8 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     The embedded digest pins the complete Deployment returned by
     owner_render(owner="format-quorum"); recompute it only after reviewing the
     Git/Helm workload diff, using the sorted compact JSON UTF-8 bytes (no
-    live/defaulted API fields). The Harbor project migration (08409e393) and release
-    86db2d96f changed only the two image references and their pull secret;
-    the init security context and the public routing contract did not change.
+    live/defaulted API fields). Release ba931b3ae changed only the init and main
+    container image references since a01fddbd3; the other six objects are unchanged.
     """
     try:
         admitted = eligible(objects, catalog, owner="format-quorum")
@@ -48,7 +47,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
         hashlib.sha256(
             json.dumps(deployment, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        != "51c88417f0bb0bec734020a8e955d1057440b62148effeda5818b0e5e16579de"
+        != "d56a9ba5dba75a276016068d3b342425832d540cc99d2d0aa0b4e079e9d76762"
     ):
         message = "unsupported Format Quorum owner render"
         raise ValueError(message)
