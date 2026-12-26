@@ -40,3 +40,14 @@ credentials; revoking a token does not cancel jobs already in progress.
 
 Exit status: 0 passed, 1 quality failure, 2 infrastructure or client failure.
 The action does not publish releases or upload the report itself.
+
+## Protected smoke test
+
+`ci/compute/qg.yaml` is a standalone push graph. With the Quality Graph CLI,
+core and GitHub provider at 0.2.17, run `bash ci/compute/render.sh --write`
+to regenerate or `bash ci/compute/render.sh` to compare. Version 0.2.17 does
+not allow deployment environments on ordinary check nodes. The renderer adds
+the restricted GitHub environment to the generated job and pins the upload
+action. The environment must allow only the `main` branch, not tags. The
+smoke test needs a fresh grant before a future push. No repository secret
+is required. The report describes only the enrolled historical fixture.
